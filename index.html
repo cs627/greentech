@@ -17,7 +17,7 @@
 
   BUILD          python3 greentech/build_site.py  — reads deploy.json, replaces
                  https://script.google.com/macros/s/AKfycbxQhnQVBaH3f-z-XgdXTQMhXtQZuDglUFuGISI9CsANMdFSvx_E_UrRWzj_TY5-Udme-w/exec (in the meta tag and in EXEC_URL_FALLBACK) and
-                 gt-5 (service-worker cache name).
+                 gt-7 (service-worker cache name).
 
   AUTHORITATIVE DOCS  API contract  -> API_CONTRACT.md
                       deploy / PIN / Sheet schema -> DEPLOYMENT.md
@@ -175,6 +175,16 @@ input.t:focus,select.t:focus{border-color:var(--red);box-shadow:0 0 0 3px rgba(2
 .stat span{font-size:11.5px;color:var(--sub);font-weight:600}
 .small{font-size:12.5px;color:var(--sub)}
 .linkbtn{color:var(--blue);font-weight:700;font-size:14px;padding:10px 0;display:block}
+.stations{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0 12px}
+.stile{background:#fff;border:1.5px solid var(--line);border-radius:16px;padding:16px 14px;
+  min-height:92px;display:flex;flex-direction:column;justify-content:center;gap:3px;text-align:left}
+.stile b{font-size:19px;font-weight:800;letter-spacing:.2px}
+.stile span{font-size:12.5px;color:var(--sub);font-weight:600}
+.stile.free{background:#F6FEFB;border-color:#BBEBD8}
+.stile.mine{background:#E6F7F0;border-color:var(--green)}
+.stile.taken{background:#F1F2F4;border-color:#E3E4E6;color:#9AA0A6}
+.stile.taken b{color:#9AA0A6}
+@media (min-width:900px){ .stations{grid-template-columns:repeat(4,1fr)} }
 .co-row{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--line);border-radius:13px;padding:11px 13px;margin-bottom:7px}
 .co-row .nm{flex:1;font-weight:800;font-size:15px}
 .co-row .vv{font-size:12.5px;color:var(--sub);font-weight:600;text-align:right;line-height:1.45}
@@ -216,16 +226,20 @@ input.t:focus,select.t:focus{border-color:var(--red);box-shadow:0 0 0 3px rgba(2
 <body>
 
 <div id="v-setup">
-  <header><div class="t"><b>GreenTech 簽到</b><span>首次設定 · 只需做一次</span></div></header>
+  <header><div class="t"><b>GreenTech 簽到</b><span>設定 · 每部機一次</span></div></header>
   <div style="padding:6px 16px 120px">
-    <div class="banner info" id="setupNote">每部機只需設定一次。離線時使用本機已緩存嘅名單。</div>
-    <label class="f">工作站名稱 / HELPER 名</label>
-    <input class="t" id="inStation" placeholder="例：Station 1 · Amy" autocomplete="off">
+    <div class="banner info" id="setupNote">填你嘅名 → 揀一個工作站 → 即刻用。</div>
+    <label class="f">你嘅名 *</label>
+    <input class="t" id="inName" placeholder="例：Amy" autocomplete="off" autocorrect="off">
     <label class="f">現場 PIN</label>
     <input class="t" id="inPin" inputmode="numeric" maxlength="8" placeholder="••••">
-    <button class="act go" id="btnStart">載入名單並開始</button>
+    <button class="act go" id="btnStart">下一步：揀工作站</button>
     <div id="setupErr"></div>
-    <p class="small" style="margin-top:18px">名單只存在呢部機同你嘅 Google Sheet，唔會經第三方。活動完可以喺設定清空。</p>
+    <div id="pickWrap" class="hide">
+      <div class="sec">揀你負責嘅工作站</div>
+      <div class="stations" id="stationGrid"></div>
+      <div class="small">有人用緊嘅站會變灰。<br>該部機 3 分鐘冇心跳，個站會自動釋放。</div>
+    </div>
   </div>
 </div>
 
@@ -279,7 +293,7 @@ input.t:focus,select.t:focus{border-color:var(--red);box-shadow:0 0 0 3px rgba(2
    ========================================== */
 var EXEC_URL_FALLBACK = 'https://script.google.com/macros/s/AKfycbxQhnQVBaH3f-z-XgdXTQMhXtQZuDglUFuGISI9CsANMdFSvx_E_UrRWzj_TY5-Udme-w/exec';
 var EXEC_URL = (document.querySelector('meta[name="gt-exec"]') || {}).content || EXEC_URL_FALLBACK;
-var VERSION = 'gt-5';
+var VERSION = 'gt-7';
 /* Display order for the company chips and the stats table. This is cosmetic:
    the companies themselves come from the server (`invited` keys, i.e. whatever
    the Roster!K column contains); `coList()` adds any company missing here at the
@@ -301,7 +315,7 @@ function norm(s){
 function normPhone(s){ var n=norm(s).replace(/[^0-9]/g,''); if(n.indexOf('852')===0 && n.length>8) n=n.slice(3); return n; }
 
 /* ================= store ================= */
-var LS = { st:'gt_state_v1', q:'gt_queue_v1', cfg:'gt_cfg_v1', dead:'gt_dead_v1', pin:'gt_pin' };
+var LS = { st:'gt_state_v1', q:'gt_queue_v1', cfg:'gt_cfg_v1', dead:'gt_dead_v1', pin:'gt_pin', dev:'gt_device' };
 function lsGet(k,def){ try{ var v=localStorage.getItem(k); return v?JSON.parse(v):def; }catch(e){ return def; } }
 function lsSet(k,v){ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
 /* The PIN is the only credential, so it lives in sessionStorage: a reload keeps
@@ -310,6 +324,11 @@ function pinGet(){ try{ return sessionStorage.getItem(LS.pin) || ''; }catch(e){ 
 function pinSet(v){ try{ sessionStorage.setItem(LS.pin, v); }catch(e){} }
 function pinOk(v){ return /^\d{4,8}$/.test(String(v||'')); }
 
+function deviceId(){
+  var id = lsGet(LS.dev, '');
+  if (!id){ id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); lsSet(LS.dev, id); }
+  return id;
+}
 var S = {
   state: lsGet(LS.st,null),
   queue: lsGet(LS.q,[]),
@@ -318,9 +337,11 @@ var S = {
   idx: [], filter:'', filterArrived:false
 };
 if(S.cfg) S.cfg.pin = pinGet() || '';
+S.device = deviceId();
+var STATIONS = ['Station 1','Station 2','Station 3','Station 4'];
 function save(){
   lsSet(LS.st,S.state); lsSet(LS.q,S.queue); lsSet(LS.dead,S.dead);
-  if(S.cfg) { pinSet(S.cfg.pin||''); lsSet(LS.cfg,{station:S.cfg.station}); }
+  if(S.cfg) { pinSet(S.cfg.pin||''); lsSet(LS.cfg,{station:S.cfg.station, helper:S.cfg.helper}); }
 }
 
 /* ================= api ================= */
@@ -537,7 +558,7 @@ function renderHeader(){
   var stats = computeStats();
   var total = stats.total, arrived = stats.arrived, late = stats.late;
   $('#hEv').textContent = (st.cfg && st.cfg.name) || 'GreenTech 簽到';
-  $('#hSub').textContent = (S.cfg?S.cfg.station:'') + ' · 已到 ' + arrived + '/' + total +
+  $('#hSub').textContent = (S.cfg? (S.cfg.station + (S.cfg.helper? ' · ' + S.cfg.helper : '')) : '') + ' · 已到 ' + arrived + '/' + total +
     (late? (' · 遲 ' + late) : '') +
     (S.queue.length? (' · 待同步 ' + S.queue.length):'') + (S.dead.length? (' · ⚠️ 未同步 ' + S.dead.length):'') +
     (st.cfg && st.cfg.demo==='Y' ? ' · 示範名單' : '');
@@ -589,6 +610,20 @@ function renderPane(){
       st.dupes.slice(0,4).map(function(d){ return esc(d.n)+'（'+esc(d.c1)+'/'+esc(d.c2)+'）'; }).join('、') +
       ' — 費用只計最先簽到嗰個。</div>';
   }
+
+  html += '<h2>工作站</h2>';
+  var stl = (st.stationList || STATIONS);
+  html += '<div class="feed">';
+  stl.forEach(function(name){
+    var info = (st.stations || {})[name] || {h:'', live:false, d:''};
+    var mine = info.live && info.d === S.device;
+    html += '<div class="co-row" style="margin:0">' +
+      '<div class="nm">' + esc(name) + '</div>' +
+      '<div class="vv">' + (info.live
+        ? (mine ? '<b style="color:#0E9F6E">你（' + esc(info.h) + '）</b>' : '<b>' + esc(info.h || '—') + '</b>')
+        : '<span style="color:#9AA0A6">空閒</span>') + '</div></div>';
+  });
+  html += '</div>';
 
   html += '<h2>最近簽到' + (S.queue.length? ' · 待同步 '+S.queue.length : '') + '</h2>';
   var recent = [];
@@ -857,7 +892,7 @@ function doCheckin(o){
   var item = { id:'x'+Date.now()+Math.random().toString(36).slice(2,7),
     pid:o.pid, key:o.key, act:o.act||'checkin', name:o.name, school:o.school, type:o.type,
     group:o.group, phone:o.phone, company:o.company||'',
-    helper:S.cfg.station, station:S.cfg.station, ts:ts, tries:0 };
+    helper:(S.cfg.helper||S.cfg.station), station:S.cfg.station, ts:ts, tries:0 };
   S.queue.push(item); save();
   if(o.act==='walkin' && S.state.walk)
     S.state.walk.push({i:o.pid,n:o.name,s:o.school,t:o.type,g:o.group,at:ts,h:item.helper,c:item.company});
@@ -995,12 +1030,14 @@ function exportCsv(){
 /* ================= settings ================= */
 function openSet(){
   $('#pSet').innerHTML = '<div class="grab"></div><div class="big">設定</div>' +
-    '<label class="f">工作站 / HELPER</label>' +
-    '<input class="t" id="sStation" value="'+esc((S.cfg||{}).station||'')+'">' +
+    '<label class="f">你嘅名</label>' +
+    '<input class="t" id="sName" value="'+esc((S.cfg||{}).helper||'')+'">' +
+    '<div class="kv" style="margin-top:10px"><b>工作站</b><span>'+esc((S.cfg||{}).station||'—')+'</span></div>' +
     '<label class="f">PIN</label>' +
     '<input class="t" id="sPin" value="'+esc((S.cfg||{}).pin||'')+'" inputmode="numeric">' +
     '<button class="act ghost" id="sSave">儲存</button>' +
     '<button class="act ghost" id="sSync">立即同步</button>' +
+    '<button class="act ghost" id="sSwap">轉換工作站</button>' +
     '<div class="sec">資料</div>' +
     '<div class="kv"><b>名單人數</b><span>'+(((S.state||{}).roster||[]).length)+'</span></div>' +
     '<div class="kv"><b>準時線</b><span>'+esc(cutoff())+'</span></div>' +
@@ -1011,10 +1048,19 @@ function openSet(){
     '<p class="small" style="margin-top:14px">版本 '+VERSION+' · 資料只存呢部機同 Google Sheet。</p>';
   showSheet('#shSet');
   $('#sClose').onclick = function(){ hideSheet('#shSet'); };
+  $('#sSwap').onclick = function(){
+    apiPost({act:'station_release', device:S.device}).catch(function(){});
+    heartbeatStop();
+    S.cfg.station = ''; save(); hideSheet('#shSet');
+    $('#v-main').classList.add('hide'); $('#v-setup').classList.remove('hide');
+    $('#inName').value = S.cfg.helper || '';
+    showPicker();
+    syncNow(true).then(function(){ renderStationGrid(); });
+  };
   $('#sSave').onclick = function(){
     var np = $('#sPin').value.trim();
     if(!pinOk(np)){ toast('PIN 要 4–8 位數字'); return; }
-    S.cfg = {station:$('#sStation').value.trim()||'Station 1', pin:np};
+    S.cfg = {station:S.cfg.station, helper:($('#sName').value.trim()||S.cfg.helper), pin:np, device:S.device};
     save(); renderHeader(); hideSheet('#shSet'); syncNow(true); toast('已儲存');
   };
   $('#sSync').onclick = function(){ syncNow(false).then(function(){ toast(SY.err?'同步失敗':'已同步'); }); };
@@ -1045,53 +1091,111 @@ function startApp(){
   startTimers();
   syncNow(true).then(function(){ flush(); });
 }
+function stInfo(name){
+  var st = (S.state && S.state.stations) || {};
+  return st[name] || {h:'', d:'', live:false};
+}
+function renderStationGrid(){
+  var grid = $('#stationGrid'); if(!grid) return;
+  grid.innerHTML = '';
+  var list = (S.state && S.state.stationList) || STATIONS;
+  list.forEach(function(name){
+    var info = stInfo(name);
+    var mine = info.live && info.d === S.device;
+    var taken = info.live && info.d !== S.device;
+    var b = el('button', 'stile ' + (mine ? 'mine' : (taken ? 'taken' : 'free')));
+    b.innerHTML = '<b>' + esc(name) + '</b><span>' +
+      (mine ? '你用緊' : (taken ? ('由 ' + esc(info.h || '其他人') + ' 使用中') : '可用 · 撳一下')) + '</span>';
+    if (taken) b.disabled = true;
+    else b.onclick = function(){ claimStation(name); };
+    grid.appendChild(b);
+  });
+}
+function showPicker(){
+  $('#pickWrap').classList.remove('hide');
+  $('#btnStart').classList.add('hide');
+  renderStationGrid();
+}
+function claimStation(name){
+  var helper = $('#inName').value.trim();
+  if (!helper){ $('#setupErr').innerHTML = '<div class="banner bad">請填你嘅名</div>'; return; }
+  apiPost({act:'station_claim', station:name, helper:helper, device:S.device}).then(function(j){
+    if (j && j.ok){
+      S.cfg = {station:name, helper:helper, pin:S.cfg.pin, device:S.device};
+      save(); $('#setupErr').innerHTML = '';
+      startApp(); heartbeatStart(); toast('已進入 ' + name + ' · ' + helper);
+    } else if (j && j.taken){
+      toast(name + ' 已由 ' + (j.helper || '其他人') + ' 使用中', 5000);
+      syncNow(true).then(renderStationGrid);
+    } else {
+      toast('揀站失敗，再撳一次');
+    }
+  }).catch(function(){ toast('連唔到資料庫，再撳一次'); });
+}
+
+var HB = {t:null};
+function heartbeatStart(){
+  heartbeatStop();
+  HB.t = setInterval(function(){
+    if (!S.cfg || !S.cfg.station) return;
+    apiPost({act:'station_claim', station:S.cfg.station, helper:S.cfg.helper, device:S.device})
+      .then(function(j){ if (j && j.taken) lostStation(j); }).catch(function(){});
+  }, 45000);
+}
+function heartbeatStop(){ if (HB.t) clearInterval(HB.t); HB.t = null; }
+function lostStation(j){
+  heartbeatStop();
+  toast('⚠️ ' + (j.station || '工作站') + ' 已被 ' + (j.helper || '其他人') + ' 接手，請重新揀站', 8000);
+  S.cfg.station = ''; save();
+  document.querySelectorAll('.sheet').forEach(function(x){ x.classList.remove('on'); });
+  $('#v-main').classList.add('hide'); $('#v-setup').classList.remove('hide');
+  $('#inName').value = S.cfg.helper || '';
+  $('#btnStart').classList.add('hide');
+  showPicker();
+}
+
 function boot(){
   var c = S.cfg;
-  if(c && c.station && c.pin && S.state){
-    startApp();
+  if (c && c.station && c.helper && c.pin && S.state){
+    startApp(); heartbeatStart();
     setTimeout(function(){ syncNow(true); }, 300);
     return;
   }
-  /* PIN cleared (new session) but the roster is cached -> one field only, and the
-     list renders from localStorage as soon as the PIN is accepted (no download). */
-  $('#inStation').value = (c && c.station) || '';
+  $('#inName').value = (c && c.helper) || '';
   $('#inPin').value = '';
-  if(c && c.station && S.state){
-    $('#setupNote').textContent = '已載入本機名單 ' + ((S.state.roster||[]).length) + ' 人，輸入 PIN 就可以即刻用。';
-    $('#btnStart').textContent = '輸入 PIN 並開始';
+  if (S.state && (S.state.roster || []).length){
+    $('#setupNote').textContent = '已載入本機名單 ' + S.state.roster.length + ' 人。填 PIN 就可以揀站。';
     setTimeout(function(){ $('#inPin').focus(); }, 250);
   }
   $('#btnStart').onclick = doSetup;
-  $('#inPin').addEventListener('keydown', function(e){ if(e.key==='Enter') doSetup(); });
+  $('#inPin').addEventListener('keydown', function(e){ if (e.key === 'Enter') doSetup(); });
 }
+
 function doSetup(){
-  var st = $('#inStation').value.trim(), pin = $('#inPin').value.trim();
-  if(!st){ $('#setupErr').innerHTML='<div class="banner bad">請填工作站名</div>'; return; }
-  if(!pinOk(pin)){ $('#setupErr').innerHTML='<div class="banner bad">PIN 要 4–8 位數字</div>'; return; }
-  var btn=$('#btnStart'); btn.disabled=true; btn.textContent='載入中…';
-  S.cfg={station:st, pin:pin}; save();
+  var name = $('#inName').value.trim(), pin = $('#inPin').value.trim();
+  if (!name){ $('#setupErr').innerHTML = '<div class="banner bad">請填你嘅名</div>'; return; }
+  if (!pinOk(pin)){ $('#setupErr').innerHTML = '<div class="banner bad">PIN 要 4–8 位數字</div>'; return; }
+  $('#setupErr').innerHTML = '';
+  S.cfg = {station:'', helper:name, pin:pin, device:S.device};
+  save();
+  /* cached roster -> the station grid appears immediately; the network refresh
+     only updates who is holding which station. */
+  if (S.state) showPicker();
   apiGet().then(function(d){
-    mergeSnapshot(d); save();
-    btn.disabled=false; btn.textContent='載入名單並開始';
-    startApp(); toast('已載入 '+(d.roster||[]).length+' 人');
+    mergeSnapshot(d); save(); showPicker();
   }).catch(function(e){
-    btn.disabled=false; btn.textContent='載入名單並開始';
-    if(e.message==='NOT_JSON'){
-      $('#setupErr').innerHTML='<div class="banner warn">資料庫需管理員首次授權。</div>' +
-        '<a class="linkbtn" href="'+esc(EXEC_URL)+'?pin='+encodeURIComponent(pin)+'" target="_blank" rel="noopener">→ 以管理員身份開啟授權頁面</a>' +
-        '<div class="small">授權完成後，返回此頁再次點擊「載入名單並開始」。</div>';
-    }else if(e.message==='PIN'){
-      $('#setupErr').innerHTML='<div class="banner bad">PIN 唔正確</div>';
-    }else{
-      $('#setupErr').innerHTML='<div class="banner bad">連唔到資料庫：'+esc(e.message)+'</div>' +
-        activationLink('如果未啟用過') +
-        '<div class="small">授權頁面顯示 JSON 即代表已啟用；返回此頁再次點擊「載入名單並開始」。<br>' +
-        '若已授權，請檢查本機網絡連線。</div>';
-    }
+    if (S.state){ toast('離線：用本機名單，站位狀態可能過時', 5000); return; }
+    var msg;
+    if (e.auth) msg = '<div class="banner warn">資料庫需管理員首次授權。</div>' + activationLink('如果未啟用過') +
+        '<div class="small">授權頁面顯示 JSON 即代表已啟用；返回此頁再撳「下一步」。</div>';
+    else if (e.message === 'PIN') msg = '<div class="banner bad">PIN 唔正確</div>';
+    else msg = '<div class="banner bad">連唔到資料庫：' + esc(e.message) + '</div>' +
+        '<div class="small">檢查網絡後再撳「下一步」。</div>';
+    $('#setupErr').innerHTML = msg;
   });
 }
 
-/* ================= events ================= */
+/* ================= events ================= *//* ================= events ================= */
 $('#q').addEventListener('input', function(){
   $('#clr').classList.toggle('hide', !this.value);
   renderList();
