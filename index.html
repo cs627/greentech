@@ -2,6 +2,69 @@
 <html lang="zh-Hant-HK">
 <head>
 <meta charset="utf-8">
+<!--
+  ============================================================================
+  HANDOVER NOTES — inlined so this file can be understood on its own.
+  Repo: cs627/greentech  (this file is the whole app; there is no build step)
+  ============================================================================
+
+  FILES IN THE REPO
+    index.html             this app (HTML + CSS + JS, no dependencies)
+    sw.js                  service worker (see STRATEGY below)
+    manifest.webmanifest   name/icons for "Add to Home Screen"
+    robots.txt             Disallow: /  — must never be indexed
+    README.md              build + local development
+    API_CONTRACT.md        server contract, queue model, merge rules
+    DEPLOYMENT.md          Sheet tabs, PIN, first-run authorization
+
+  BUILD (. is the app; the only generated values are two strings)
+    python3 /opt/data/greentech/build_site.py
+      reads   /opt/data/greentech/deploy.json
+      writes  github/greentech/index.html  with https://script.google.com/macros/s/AKfycbxQhnQVBaH3f-z-XgdXTQMhXtQZuDglUFuGISI9CsANMdFSvx_E_UrRWzj_TY5-Udme-w/exec and gt-4 replaced
+    deploy.json (written by provision.py / push.py, never hand-edited):
+      { "sheet_id": "1bx…", "sheet_url": "https://docs.google.com/…/edit",
+        "script_id": "1me8…", "deployment_id": "AKfy…",
+        "version": 4, "exec_url": "https://script.google.com/macros/s/…/exec" }
+    The build substitutes both placeholders into <meta name="gt-exec"> and the JS
+    fallback literal; a correct build greps 0 for "https://script.google.com/macros/s/AKfycbxQhnQVBaH3f-z-XgdXTQMhXtQZuDglUFuGISI9CsANMdFSvx_E_UrRWzj_TY5-Udme-w/exec".
+
+  SERVER CONTRACT (full text in API_CONTRACT.md)
+    GET  {EXEC_URL}?pin=<pin>&t=<cachebuster>
+         -> {ok:true, data:{roster:[{i,n,e,p,s,g,t,c}], arr:{pid:{t,h,st,c,ot,w}},
+                            walk:[], perCompany:{}, invited:{}, dupes:[],
+                            cfg:{name,cutoff,demo}, ts}}
+         -> {ok:false, error:"PIN"}
+    POST {EXEC_URL}   Content-Type: text/plain  (CORS-safelisted: no preflight)
+         body {pin, act:"checkin"|"walkin"|"undo"|"ping", pid, key, name, school,
+               type, group, phone, company, helper, station}
+         -> {ok:true, dup:bool, self:bool, key, at(ISO), ontime:"Y"|"N", company}
+         -> {ok:false, error:"PIN"|"BUSY"|"BAD_ACTION"|"NOT_FOUND"}
+    `key` is the idempotency key. Server, inside a script lock:
+      1. key already present  -> dup:true, self:true   (replay, no write)
+      2. pid already present  -> dup:true, self:false  (first station wins)
+      3. otherwise append one row to Arrivals
+    `ot` (on time) is computed SERVER-side in Asia/Hong_Kong against
+    Config!cutoff, so a wrong device clock cannot change who is billable.
+
+  STORAGE (all device-local)
+    localStorage   gt_state_v1 snapshot · gt_queue_v1 pending · gt_dead_v1 failed
+                   gt_cfg_v1 station name
+    sessionStorage gt_pin      (cleared when the tab closes)
+
+  SW STRATEGY (sw.js)
+    Network-first for same-origin GET, writing each response into cache "gt-<version>";
+    falls back to cache, then to index.html, when the network fails.
+    Cross-origin requests (the Apps Script API) are never touched or cached.
+    A new build increments the cache name, so old shells are deleted on activate.
+
+  WHY THE FIRST RUN NEEDS AN ADMIN CLICK (DEPLOYMENT.md §2)
+    An Apps Script web app executes with its owner's authority, so Google requires
+    the owner to grant scopes once. Until then every request is an HTTP 403 page,
+    which is what this app reports as "連唔到資料庫". After that single Allow, every
+    station only needs the PIN.
+  ============================================================================
+-->
+
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow,noarchive">
 <meta name="theme-color" content="#0B0E11">
@@ -256,7 +319,11 @@ input.t:focus,select.t:focus{border-color:var(--red);box-shadow:0 0 0 3px rgba(2
    ========================================== */
 var EXEC_URL = (document.querySelector('meta[name="gt-exec"]') || {}).content || '';
 var VERSION = 'gt-4';
-var CO_ORDER = {Rainmaker:0, Univibes:1, Youth:2};   /* display order only */
+/* Display order for the company chips and the stats table. This is cosmetic:
+   the companies themselves come from the server (`invited` keys, i.e. whatever
+   the Roster!K column contains); `coList()` adds any company missing here at the
+   end, alphabetically. Update this map only to change the order. */
+var CO_ORDER = {Rainmaker:0, Univibes:1, Youth:2};
 
 /* ================= helpers ================= */
 var $ = function(s){ return document.querySelector(s); };
