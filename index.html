@@ -910,18 +910,26 @@ function renderList(){
     var arr = S.state.arr||{}, rows = [];
     (S.state.roster||[]).forEach(function(p){ if(arr[p.i] && inFilter(p)) rows.push(p); });
     rows.sort(function(a,b){ return String((arr[b.i]||{}).t).localeCompare(String((arr[a.i]||{}).t)); });
-    list.innerHTML = '<div class="sec">已到 ' + rows.length + ' 人（最新在上）· 撳「撤銷」可改錯</div>';
-    if(!rows.length) list.appendChild(el('div','hint','仲未有人簽到。'));
-    rows.forEach(function(p){
+    var walks = (S.state.walk||[]).filter(function(w){ return !!(S.state.arr||{})[w.i]; });
+    var all = rows.map(function(p){ return {p:p, t:(arr[p.i]||{}).t || ''}; })
+      .concat(walks.map(function(w){
+        return {p:{i:w.i, n:w.n, s:w.s||'', t:w.t||'', g:w.g||'', c:'Walk-in'}, t:w.at||'', walk:true};
+      }));
+    all.sort(function(a,b){ return String(b.t).localeCompare(String(a.t)); });
+    list.innerHTML = '<div class="sec">已到 ' + rows.length + ' 人' +
+      (walks.length ? ' ＋ 補登記 ' + walks.length : '') +
+      '（最新在上）· 撳「撤銷」可改錯</div>';
+    if(!all.length) list.appendChild(el('div','hint','仲未有人簽到。'));
+    all.forEach(function(x){
+      var p = x.p, a = (S.state.arr||{})[p.i] || {};
       var r = rowEl(p);
-      var a = (S.state.arr||{})[p.i] || {};
       var undo = el('button', 'undo', '撤銷');
       undo.onclick = function(ev){ ev.stopPropagation(); doUndo(p, a); };
       r.appendChild(undo);
-      if (a.h){
-        var who = el('div', 'who', esc(a.h));
-        r.querySelector('.m').appendChild(who);
-      }
+      var meta = [];
+      if (x.walk) meta.push('補登記');
+      if (a.h) meta.push(a.h);
+      if (meta.length) r.querySelector('.m').appendChild(el('div', 'who', esc(meta.join(' · '))));
       list.appendChild(r);
     });
     return;
