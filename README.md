@@ -77,7 +77,8 @@ prints the version it found.
 ## Data flow
 
 ```
-helper taps 確認到達
+helper opens the app -> name + PIN -> taps Station 1 (lease claimed, shown to
+every other station) -> taps 確認到達
       │  optimistic UI, item queued in localStorage
       ▼
 POST /exec (text/plain, idempotency key = person id)
