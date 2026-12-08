@@ -45,6 +45,8 @@ Response:
 | `arr[].ot` | `"Y"` on time (before the cut-off), `"N"` late |
 | `arr[].w` | `true` = walk-in (no recruiter fee) |
 | `dupes[]` | same student found on two recruiters' lists — fee risk, resolve by hand |
+| `stations` | `{"Station 1": {h:"Amy", d:"device-id", t:"ISO", live:true}, …}` — one entry per fixed station |
+| `stationList` | `["Station 1","Station 2","Station 3","Station 4"]` — render order, server-owned |
 
 ## POST `{EXEC_URL}`
 
@@ -65,6 +67,8 @@ value, so the browser sends no preflight and Apps Script (which does not answer
 | `walkin` | appends one arrival row with `walkin=Y`; `company` defaults to `Walk-in` |
 | `undo` | sets the `void` column to `Y` for `key`; the row stays for audit |
 | `ping` | no write; returns `{ok:true,pong:true,ts,cutoff}` |
+| `station_claim` | take or refresh a station lease; body adds `station`, `helper`, `device` |
+| `station_release` | free every station held by `device` |
 
 Responses:
 
@@ -74,6 +78,39 @@ Responses:
 {"ok":true,"dup":true,"self":false,"key":"RM001","at":"...","helper":"Station 2 · Ben","ontime":"Y"}
 {"ok":false,"error":"PIN"}
 ```
+
+### Station leases
+
+One device holds one station at a time; the grid on every other device renders
+the holder, so a second helper cannot take Station 1 while it is busy.
+
+```
+POST {"pin","act":"station_claim","station":"Station 1","helper":"Amy","device":"dev-ab12"}
+  -> {"ok":true,"held":true,"station":"Station 1","helper":"Amy"}
+  -> {"ok":false,"taken":true,"station":"Station 1","helper":"Amy","at":"ISO"}   # someone else holds it
+
+POST {"pin","act":"station_release","device":"dev-ab12"}
+  -> {"ok":true,"released":true}
+```
+
+| Rule | Value |
+| --- | --- |
+| Lease TTL | 180 s (`STATION_TTL_SEC` in `gas/Code.gs`), refreshed by a heartbeat every 45 s |
+| Stale lease | claimable by anyone — a crashed or closed tab cannot lock a station |
+| Re-claim | the holder re-claiming their own station is a no-op refresh (safe every 45 s) |
+| Storage | `Stations` tab: `station / helper / device / last_seen` |
+
+`device` is a random id kept in `localStorage`; it is what distinguishes two
+browsers that typed the same helper name. Clearing the `Stations` tab frees all
+four stations immediately.
+
+### `key` for check-in vs walk-in
+
+| Action | `key` sent |
+| --- | --- |
+| roster check-in | `pid` — replaying it is always the same person |
+| deliberate re-check-in ("重複簽到") | `pid + "-" + timestamp` — a NEW key, so the server treats it as a fresh attempt and the `pid` rule decides |
+| walk-in | `pid`, where the client generates `W…` **once per dialog** — a double tap reuses the same key |
 
 ### Error codes
 

@@ -8,6 +8,16 @@ unreliable venue Wi-Fi.
 Live: https://cs627.github.io/greentech/
 Database: Google Sheet (id in `deploy.json` → `sheet_id`)
 
+## Why one file
+
+`index.html` carries its own CSS and JS because the constraint is a venue with
+unreliable Wi-Fi: one cached document plus one 1 KB service worker is the whole
+offline story, with no build step to get wrong on the morning of the event.
+Splitting it into modules would add requests to the critical path and a bundler
+between an edit and a working door. The trade-off is a long file; the sections
+are delimited by `/* ===== name ===== */` banners and every behaviour that
+matters is documented in API_CONTRACT.md and DEPLOYMENT.md rather than inline.
+
 ## Files
 
 | File | What it is |
