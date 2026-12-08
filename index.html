@@ -200,6 +200,7 @@ input.t:focus,select.t:focus{border-color:var(--red);box-shadow:0 0 0 3px rgba(2
   .shell{grid-template-columns:480px minmax(0,1fr)}
   .pane{padding:26px 34px}
 }
+.pane h2.plain,.sec.plain{text-transform:none;letter-spacing:.02em}
 .pane h2{font-size:14px;letter-spacing:.06em;text-transform:uppercase;color:#111;margin:24px 0 10px;font-weight:800}
 .pane h2:first-child{margin-top:0}
 .pane .kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
@@ -621,7 +622,7 @@ function renderPane(){
 
   var tb = typeBlock();
   if (tb){ html += '<h2>按組別</h2>' + tb; }
-  html += '<h2>From</h2>';
+  html += '<h2 class="plain">From</h2>';
   var per = st.perCompany||{}, inv = st.invited||{};
   coList().forEach(function(c){
     var x = per[c]||{arrived:0,ontime:0,late:0};
@@ -1042,7 +1043,7 @@ function openStats(){
 
   var tb2 = typeBlock();
   if (tb2){ html += '<div class="sec">按組別</div>' + tb2; }
-  html += '<div class="sec">From</div>';
+  html += '<div class="sec plain">From</div>';
   var per = st.perCompany||{}, inv = st.invited||{};
   coList().forEach(function(c){
     var p2 = per[c]||{arrived:0,ontime:0,late:0};
