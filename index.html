@@ -213,6 +213,11 @@ input.t:focus,select.t:focus{border-color:var(--red);box-shadow:0 0 0 3px rgba(2
 .tbar{height:8px;border-radius:4px;background:#EDEEF0;margin:7px 0 6px;overflow:hidden}
 .tbar i{display:block;height:100%;border-radius:4px;background:#101214;transition:width .3s}
 .tm{font-size:12.5px;color:var(--sub);font-weight:600}
+.sugg{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.sugg button{background:#fff;border:1.5px solid var(--line);border-radius:999px;
+  padding:9px 13px;font-size:13.5px;font-weight:700;color:#374151;max-width:100%;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sugg button:active{background:#F1F2F4}
 </style>
 </head>
 <body>
@@ -928,16 +933,44 @@ function openWalk(){
     '<label class="f">身份</label>' +
     '<div class="seg" id="segType"><button class="on" data-t="小學">小學組</button><button data-t="大學">大學組</button></div>' +
     '<label class="f" id="lbSchool">學校名 *</label>' +
-    '<input class="t" id="wSchool" placeholder="例：聖公會聖彼得小學" autocomplete="off">' +
+    '<input class="t" id="wSchool" placeholder="打幾個字就會建議" autocomplete="off">' +
+    '<div class="sugg" id="suggBox"></div>' +
     '<label class="f">學生姓名 *</label>' +
-    '<input class="t" id="wName" placeholder="中文全名" autocomplete="off">' +
+    '<input class="t" id="wName" placeholder="英文全名（例：Chan Tai Man）" autocomplete="off" autocapitalize="words">' +
+    '<div class="small" id="nameHint" style="margin-top:6px">小學組請用英文全名，方便對名單。</div>' +
     '<div id="grpWrap"><label class="f">組別</label>' +
     '<div class="seg" id="segGrp"><button data-g="A">A</button><button data-g="B">B</button><button data-g="C">C</button></div></div>' +
-    '<label class="f">手機（可留空）</label>' +
-    '<input class="t" id="wPhone" inputmode="numeric" placeholder="8 位數字" autocomplete="off">' +
+    '<label class="f" id="lbPhone">手機（可留空）</label>' +
+    '<input class="t" id="wPhone" inputmode="numeric" placeholder="有就填，冇可以留空" autocomplete="off">' +
     '<button class="act go" id="wGo">加入並簽到</button>' +
     '<button class="act ghost" id="wCancel" style="margin-top:8px">取消</button>';
   showSheet('#shWalk');
+  /* School suggestions come from the roster itself, so the list grows with the
+     imported lists and never offers a school nobody is registered at. */
+  var schoolPool = [];
+  (function(){
+    var seen = {};
+    (S.state && S.state.roster || []).forEach(function(pp){
+      var n = String(pp.s || '').trim();
+      if (n && !seen[n]) { seen[n] = 1; schoolPool.push(n); }
+    });
+    schoolPool.sort(function(a, b){ return a.localeCompare(b, 'zh-Hant'); });
+  })();
+  function drawSchoolHints(){
+    var box = $('#suggBox');
+    if (!box) return;
+    var q = norm($('#wSchool').value);
+    box.innerHTML = '';
+    if (!q) return;
+    var hits = schoolPool.filter(function(nn){ return norm(nn).indexOf(q) >= 0; }).slice(0, 6);
+    hits.forEach(function(nn){
+      var b = el('button', '', esc(nn));
+      b.type = 'button';
+      b.onclick = function(){ $('#wSchool').value = nn; box.innerHTML = ''; };
+      box.appendChild(b);
+    });
+  }
+  $('#wSchool').addEventListener('input', drawSchoolHints);
   /* One pid for the whole dialog: tapping the button twice, or a double-tap that
      fires two clicks, must not create two students. */
   var walkPid = 'W' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase();
@@ -948,6 +981,10 @@ function openWalk(){
       panel.querySelectorAll('#segType button').forEach(function(x){ x.classList.remove('on'); });
       b.classList.add('on'); type = b.dataset.t;
       $('#lbSchool').textContent = type==='小學' ? '學校名 *' : '學校（可留空）';
+      $('#wName').placeholder = type==='小學' ? '英文全名（例：Chan Tai Man）' : '中文或英文全名';
+      $('#nameHint').textContent = type==='小學'
+        ? '小學組請用英文全名，方便對名單。' : '大學組中文或英文都得。';
+      $('#lbPhone').textContent = type==='小學' ? '手機（小學多數冇，可留空）' : '手機（可留空）';
       $('#grpWrap').style.display = type==='小學' ? '' : 'none';
     };
   });
