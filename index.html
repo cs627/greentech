@@ -383,7 +383,7 @@ function syncNow(silent){
     dot(S.queue.length? 'sync':'ok');
   }).catch(function(e){
     SY.err = true; dot('err');
-    if(e.message==='NOT_JSON') authIssue();
+    if(e.message==='NOT_JSON' || e.name==='TypeError') authIssue();
     else if(!silent) toast('同步失敗，稍後自動重試');
   }).then(function(){ SY.busy=false; });
 }
@@ -430,6 +430,10 @@ function startTimers(){
   window.addEventListener('online', function(){ dot('sync'); flush().then(function(){ syncNow(true); }); });
   window.addEventListener('offline', function(){ dot('err'); });
   document.addEventListener('visibilitychange', function(){ if(!document.hidden) syncNow(true); });
+}
+function activationLink(where){
+  return '<a class="linkbtn" href="' + esc(EXEC_URL) + '?pin=' + encodeURIComponent((S.cfg||{}).pin||'') +
+    '" target="_blank" rel="noopener">→ ' + where + '：用 dickson@firebean.net 撳一次「Allow」</a>';
 }
 function authIssue(msg){
   var l = $('#list');
@@ -926,7 +930,10 @@ function doSetup(){
     }else if(e.message==='PIN'){
       $('#setupErr').innerHTML='<div class="banner bad">PIN 唔正確</div>';
     }else{
-      $('#setupErr').innerHTML='<div class="banner bad">連唔到資料庫：'+esc(e.message)+'</div>';
+      $('#setupErr').innerHTML='<div class="banner bad">連唔到資料庫：'+esc(e.message)+'</div>' +
+        activationLink('如果未啟用過') +
+        '<div class="small">撳完見到一段 JSON 就代表已啟用，返嚟再撳「載入名單並開始」。<br>' +
+        '如果已經啟用過，檢查呢部機上唔上到網。</div>';
     }
   });
 }
