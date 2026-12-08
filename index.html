@@ -640,6 +640,19 @@ var SEARCH_WEIGHTS = {
   SCHOOL: 15,
   COMPANY: 8
 };
+/* Hong Kong short forms staff actually type. Key = what they type, value =
+   the substring that must appear in the canonical school name. */
+var SCHOOL_ALIAS = {
+  '中大': '中文大學', '港大': '香港大學', '科大': '科技大學', '理大': '理工大學',
+  '城大': '城市大學', '浸大': '浸會大學', '教大': '教育大學', '嶺大': '嶺南大學',
+  '都大': '都會大學', '公大': '都會大學', '恒大': '恒生大學', '恒生': '恒生大學',
+  '樹仁': '樹仁大學', '仁大': '樹仁大學', '聖方濟': '芳濟各大學', '聖方濟各': '芳濟各大學',
+  'ive': '專業教育學院', '知專': '知專設計', '城專': '專上學院', 'space': 'hku space',
+  'hku': '香港大學', 'cuhk': '中文大學', 'hkust': '科技大學', 'polyu': '理工大學',
+  'cityu': '城市大學', 'hkbu': '浸會大學', 'eduhk': '教育大學', 'lingnan': '嶺南大學',
+  'hkmu': '都會大學', 'hsuhk': '恒生大學', 'syu': '樹仁大學', 'hksyu': '樹仁大學',
+  'sfu': '芳濟各大學'
+};
 function words(q){
   return String(q == null ? '' : q)
     .replace(FW, function(c){ return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
@@ -659,6 +672,8 @@ function tokenScore(r, tok){
   if (digits.length >= 3 && r.ph.indexOf(digits) >= 0) return SEARCH_WEIGHTS.PHONE;
   if (tok.length >= 3 && r.na.length && subseq(r.na, tok)) return SEARCH_WEIGHTS.SUBSEQ;
   if (r.sc.indexOf(tok) >= 0) return SEARCH_WEIGHTS.SCHOOL;
+  var alias = SCHOOL_ALIAS[tok];
+  if (alias && r.sc.indexOf(alias) >= 0) return SEARCH_WEIGHTS.SCHOOL;
   if (r.co.indexOf(tok) >= 0) return SEARCH_WEIGHTS.COMPANY;
   return 0;
 }
@@ -687,6 +702,30 @@ function search(q){
   if (!out.length && loose.length){ S.weak = true; out = loose; }
   out.sort(function(a, b){ return b.s - a.s || String(a.p.n).localeCompare(String(b.p.n)); });
   return out.slice(0, 50).map(function(x){ return x.p; });
+}
+function subLine(p){
+  var parts = [p.s, p.g ? ('Group ' + p.g) : '', p.t].filter(Boolean);
+  var out = parts.map(esc).join(' · ');
+  if (p.c) out += ' · <span class="co">' + esc(p.c) + '</span>';
+  return out;
+}
+function rowEl(p){
+  var a = arrivedOf(p.i);
+  var chip;
+  if (a){
+    if (a.pend) chip = '<div class="chip pend">同步中</div>';
+    else if (isLate(a)) chip = '<div class="chip late">遲 ' + hkTime(a.t) + '</div>';
+    else chip = '<div class="chip here">' + hkTime(a.t) + '</div>';
+  } else {
+    chip = '<div class="chip wait">未到</div>';
+  }
+  var r = el('div', 'row');
+  r.innerHTML = '<div class="av ' + (p.t === '大學' ? 'uni' : 'pri') + '">' +
+      esc(String(p.n || '?').slice(0, 1)) + '</div>' +
+    '<div class="m"><div class="n">' + esc(p.n) + (p.e ? ' <em>' + esc(p.e) + '</em>' : '') + '</div>' +
+    '<div class="s">' + subLine(p) + '</div></div>' + chip;
+  r.onclick = function(){ openDetail(p); };
+  return r;
 }
 function renderList(){
   var list = $('#list'); if(!list) return;
