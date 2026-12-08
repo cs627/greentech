@@ -825,7 +825,7 @@ function renderList(){
         '<div class="row" id="quickWalk"><div class="av pri">+</div><div class="m"><div class="n">現場補登記</div>' +
         '<div class="s">未預先登記嘅學生</div></div></div>' +
         '<div class="row" id="quickLate"><div class="av pri">!</div><div class="m"><div class="n">睇遲到名單</div>' +
-        '<div class="s">09:10 之後簽到（唔計招募費）</div></div></div>';
+        '<div class="s">09:10 之後簽到</div></div></div>';
       var qw = $('#quickWalk'); if(qw) qw.onclick = openWalk;
       var ql = $('#quickLate'); if(ql) ql.onclick = function(){ showLate(); };
       return;
@@ -863,7 +863,7 @@ function showLate(){
   rows.sort(function(a,b){ return String(arr[b.i].t).localeCompare(String(arr[a.i].t)); });
   var host = $('#pDetail');
   host.innerHTML = '<div class="grab"></div><div class="big">遲到名單</div>' +
-    '<div class="meta">'+rows.length+' 人 · 09:10 之後簽到，不計招募公司費用</div>' +
+    '<div class="meta">'+rows.length+' 人 · 09:10 之後簽到</div>' +
     (rows.length? rows.map(function(p){
       return '<div class="kv"><b>'+esc(p.n)+'<br><span style="font-weight:500">'+esc(p.c||'小學/直邀')+'</span></b>' +
         '<span>'+hkTime(arr[p.i].t)+'<br><span style="font-weight:500;color:#6B7280">'+esc(arr[p.i].h||'')+'</span></span></div>';
@@ -932,7 +932,7 @@ function doCheckin(o){
 function openWalk(){
   var panel = $('#pWalk');
   panel.innerHTML = '<div class="grab"></div><div class="big">現場補登記</div>' +
-    '<div class="meta">未預先登記嘅參加者（不計招募公司費用）</div>' +
+    '<div class="meta">未預先登記嘅參加者</div>' +
     '<label class="f">身份</label>' +
     '<div class="seg" id="segType"><button class="on" data-t="小學">小學組</button><button data-t="大學">大學組</button></div>' +
     '<label class="f" id="lbSchool">學校名 *</label>' +
