@@ -35,14 +35,18 @@ Response:
 | Field | Meaning |
 | --- | --- |
 | `roster[].i` | person id — stable, the check-in key. Never reuse |
-| `roster[].n` / `.e` | Chinese (or primary) name / English name |
+| `roster[].n` / `.e` | name as printed on the list / English name |
 | `roster[].p` | phone, digits only, no `+852` |
-| `roster[].s` / `.g` / `.t` | school / group (A,B,C — primary only) / 大學 or 小學 |
-| `roster[].c` | recruiter company (`Rainmaker`, `Univibes`, `Youth`); empty = direct/primary |
+| `roster[].s` / `.g` / `.t` | school / group (`Tertiary`, `White`, `Yellow`, `Purple`) / `Tertiary` or `Secondary` |
+| `roster[].c` | recruiter company (`Rainmaker`, `Univibes`, `Youth`); empty = direct invite |
 | `arr[pid]` | the winning arrival for that person |
 | `arr[].t` | ISO-8601 UTC timestamp — display in Asia/Hong_Kong |
 | `arr[].h` / `.st` | helper name / station name |
 | `arr[].ot` | `"Y"` on time (before the cut-off), `"N"` late |
+
+Groups carry the event's colour code: `Tertiary` = university/college (orange),
+`Secondary` splits into `White`, `Yellow`, `Purple`. Legacy `A/B/C` values map to
+White/Yellow/Purple on read, so an old list keeps working.
 | `arr[].w` | `true` = walk-in (no recruiter fee) |
 | `dupes[]` | same student found on two recruiters' lists — fee risk, resolve by hand |
 | `stations` | `{"Station 1": {h:"Amy", d:"device-id", t:"ISO", live:true}, …}` — one entry per fixed station |

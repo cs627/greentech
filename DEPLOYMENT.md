@@ -49,7 +49,7 @@ Rotate it after the event by editing `Config!pin`.
 
 | Tab | Written by | Contents |
 | --- | --- | --- |
-| `Roster` | `push_roster.py` | A id · B name · C name_en · D phone · E school · F group · G type · H arrived_at · I helper · J status · K company |
+| `Roster` | `push_roster.py` | A id · B name · C name_en · D phone · E school · F group (`Tertiary`/`White`/`Yellow`/`Purple`) · G type (`Tertiary`/`Secondary`) · H arrived_at · I helper · J status · K company |
 | `Arrivals` | the app (append-only) | A key · B person_id · C name · D school · E type · F group · G helper · H time_iso · I walkin · J phone · K void · L station · M company · N ontime |
 | `Config` | humans | `event_name`, `pin`, `demo` (`Y`/`N`), `cutoff` (`HH:MM`, HK time), `late_note` |
 | `Payout` | formulas | per recruiter: invited / arrived / on-time (billable) / late / unit fee / amount |

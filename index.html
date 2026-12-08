@@ -151,6 +151,7 @@ input.t:focus,select.t:focus{border-color:var(--red);box-shadow:0 0 0 3px rgba(2
 .seg{display:flex;gap:8px;background:#EBECEE;padding:4px;border-radius:13px}
 .seg button{flex:1;height:46px;border-radius:10px;font-weight:700;font-size:15px;color:#4B5563}
 .seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.grpseg button{font-size:13px;padding:0 6px}
 .toast{
   position:fixed;left:50%;bottom:calc(88px + var(--safe-b));transform:translate(-50%,20px);
   background:#101214;color:#fff;padding:12px 18px;border-radius:12px;font-size:14px;font-weight:600;
@@ -217,6 +218,29 @@ input.t:focus,select.t:focus{border-color:var(--red);box-shadow:0 0 0 3px rgba(2
 .tbar{height:8px;border-radius:4px;background:#EDEEF0;margin:7px 0 6px;overflow:hidden}
 .tbar i{display:block;height:100%;border-radius:4px;background:#101214;transition:width .3s}
 .tm{font-size:12.5px;color:var(--sub);font-weight:600}
+.gchip{display:inline-block;padding:3px 9px;border-radius:999px;font-size:11px;font-weight:800;
+  letter-spacing:.02em}
+.gchip.sm{font-size:10.5px;padding:2px 8px}
+.grpband{display:flex;align-items:center;justify-content:space-between;gap:10px;
+  border-radius:13px;padding:12px 14px;margin:12px 0 4px}
+.grpband b{font-size:15px;font-weight:800}
+.grpband span{font-size:12.5px;font-weight:700;opacity:.9}
+.gdot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;
+  vertical-align:middle;border:1px solid rgba(0,0,0,.15)}
+#okCard{position:fixed;inset:0;z-index:80;background:rgba(10,12,14,.55);
+  display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:.18s}
+#okCard.on{opacity:1;pointer-events:auto}
+#okCard > div{pointer-events:none}
+#okCard{flex-direction:column}
+#okCard{--unused:0}
+.okcard-inner{}
+.okband{width:min(86vw,380px);padding:14px 18px;font-weight:800;font-size:14px;
+  letter-spacing:.06em;text-transform:uppercase;border-radius:18px 18px 0 0}
+.okbody{width:min(86vw,380px);background:#fff;padding:22px 20px 18px}
+.okbody b{font-size:27px;font-weight:800;line-height:1.2;display:block}
+.okschool{font-size:14px;color:var(--sub);margin-top:6px;font-weight:600}
+.oktick{width:min(86vw,380px);background:#fff;border-radius:0 0 18px 18px;padding:0 20px 20px;
+  font-weight:800;color:var(--green);font-size:15px}
 .sugg{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .sugg button{background:#fff;border:1.5px solid var(--line);border-radius:999px;
   padding:9px 13px;font-size:13.5px;font-weight:700;color:#374151;max-width:100%;
@@ -279,6 +303,7 @@ input.t:focus,select.t:focus{border-color:var(--red);box-shadow:0 0 0 3px rgba(2
 <div class="sheet" id="shWalk"><div class="panel" id="pWalk"></div></div>
 <div class="sheet" id="shStats"><div class="panel" id="pStats"></div></div>
 <div class="sheet" id="shSet"><div class="panel" id="pSet"></div></div>
+<div id="okCard"></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -300,6 +325,24 @@ var VERSION = 'gt-8';
    the Roster!K column contains); `coList()` adds any company missing here at the
    end, alphabetically. Update this map only to change the order. */
 var CO_ORDER = {Rainmaker:0, Univibes:1, Youth:2};
+
+/* Event grouping. Tertiary = all university/college students (orange);
+   secondary students are split White / Yellow / Purple. Legacy A/B/C maps in. */
+var GROUPS = {
+  Tertiary: {en:'Tertiary', zh:'大專 / 大學', color:'#F97316', ink:'#FFFFFF'},
+  White:    {en:'Secondary · White', zh:'中學 · 白組', color:'#FFFFFF', ink:'#111214'},
+  Yellow:   {en:'Secondary · Yellow', zh:'中學 · 黃組', color:'#FACC15', ink:'#111214'},
+  Purple:   {en:'Secondary · Purple', zh:'中學 · 紫組', color:'#A855F7', ink:'#FFFFFF'}
+};
+var GROUP_ORDER = ['Tertiary','White','Yellow','Purple'];
+var LEGACY_GROUP = {A:'White', B:'Yellow', C:'Purple'};
+function isTertiary(p){ return p.t === 'Tertiary' || p.t === '大學'; }
+function groupKey(p){
+  var g = LEGACY_GROUP[p.g] || p.g || '';
+  if (GROUPS[g]) return g;
+  return isTertiary(p) ? 'Tertiary' : 'White';
+}
+function groupMeta(p){ return GROUPS[groupKey(p)]; }
 
 /* ================= helpers ================= */
 var $ = function(s){ return document.querySelector(s); };
@@ -559,7 +602,7 @@ function computeStats(){
            totalPri:0, totalUni:0, priOn:0, priLate:0, uniOn:0, uniLate:0,
            groups:{A:0, B:0, C:0}, walk:(st.walk||[]).length};
   (st.roster||[]).forEach(function(p){
-    var uni = p.t === '大學';
+    var uni = isTertiary(p);
     if (uni) o.totalUni++; else o.totalPri++;
     var a = arr[p.i]; if(!a || a.w) return;
     o.arrived++;
@@ -581,19 +624,27 @@ function renderHeader(){
     (st.cfg && st.cfg.demo==='Y' ? ' · 示範名單' : '');
   renderPane();
 }
-/* 大學 vs 小學 progress, used by both the desktop pane and the stats sheet. */
+/* Group progress (Tertiary / Secondary colours), used by pane + stats sheet. */
 function typeBlock(){
   var t = computeStats();
-  var rows = [
-    {k:'大學', total:t.totalUni, got:t.uni, on:t.uniOn, late:t.uniLate},
-    {k:'小學', total:t.totalPri, got:t.pri, on:t.priOn, late:t.priLate}
-  ];
+  var rows = GROUP_ORDER.map(function(k){
+    var total = 0, got = 0, on = 0, late = 0;
+    (S.state.roster||[]).forEach(function(p){
+      if (groupKey(p) !== k) return;
+      total++;
+      var a = (S.state.arr||{})[p.i];
+      if (!a || a.w) return;
+      got++; if (a.ot === 'Y') on++; else late++;
+    });
+    return {k: GROUPS[k].en, total: total, got: got, on: on, late: late, color: GROUPS[k].color};
+  });
   var html = '';
   rows.forEach(function(r){
     var pct = r.total ? Math.round(r.got / r.total * 100) : 0;
     var right = r.total ? (r.got + ' / ' + r.total + ' · ' + pct + '%') : '尚未匯入名單';
+    var dot = '<i class="gdot" style="background:' + (r.color || '#101214') + '"></i>';
     html += '<div class="typerow">' +
-      '<div class="tl"><b>' + r.k + '組</b><span>' + right + '</span></div>' +
+      '<div class="tl"><b>' + dot + esc(r.k) + '</b><span>' + right + '</span></div>' +
       '<div class="tbar"><i style="width:' + pct + '%"></i></div>' +
       '<div class="tm">' + (r.total ? ('準時 ' + r.on + ' · 遲 ' + r.late) : '—') + '</div></div>';
   });
@@ -603,9 +654,11 @@ function renderFilters(){
   var box = $('#filters'); if(!box) return;
   var st = S.state||{}; var invited = st.invited || {};
   var opts = [{k:'', label:'全部 ' + ((st.roster||[]).length)}];
-  var hasPri = (st.roster||[]).some(function(p){ return p.t !== '大學'; });
-  if(hasPri) opts.push({k:'__pri', label:'小學組'});
-  if((st.roster||[]).some(function(p){ return p.t === '大學'; })) opts.push({k:'__uni', label:'大學組'});
+  var hasPri = (st.roster||[]).some(function(p){ return !isTertiary(p); });
+  GROUP_ORDER.forEach(function(g){
+    var n = (st.roster||[]).filter(function(p){ return groupKey(p) === g; }).length;
+    if (n) opts.push({k:'g:' + g, label: GROUPS[g].en + ' ' + n});
+  });
   coList().forEach(function(c){ if(invited[c]) opts.push({k:c, label:c + ' ' + invited[c]}); });
   (invited['(direct)'] && opts.push({k:'__direct', label:'直邀 ' + invited['(direct)']}));
   box.innerHTML = '';
@@ -700,8 +753,7 @@ function renderPane(){
 /* ================= list ================= */
 function inFilter(p){
   if(!S.filter) return true;
-  if(S.filter==='__pri') return p.t !== '大學';
-  if(S.filter==='__uni') return p.t === '大學';
+  if(S.filter.indexOf('g:') === 0) return groupKey(p) === S.filter.slice(2);
   if(S.filter==='__direct') return !p.c;
   return (p.c||'') === S.filter;
 }
@@ -788,9 +840,15 @@ function search(q){
   out.sort(function(a, b){ return b.s - a.s || String(a.p.n).localeCompare(String(b.p.n)); });
   return out.slice(0, 50).map(function(x){ return x.p; });
 }
+function groupChip(p, small){
+  var k = groupKey(p), m = GROUPS[k];
+  var dark = (k === 'White');
+  return '<span class="gchip' + (small ? ' sm' : '') + '" style="background:' + m.color +
+    ';color:' + m.ink + (dark ? ';border:1.5px solid #C9CBD0' : '') + '">' +
+    esc(m.en) + '</span>';
+}
 function subLine(p){
-  var parts = [p.s, p.g ? ('Group ' + p.g) : '', p.t].filter(Boolean);
-  var out = parts.map(esc).join(' · ');
+  var out = esc(p.s || '');
   if (p.c) out += ' · <span class="co">' + esc(p.c) + '</span>';
   return out;
 }
@@ -805,10 +863,13 @@ function rowEl(p){
     chip = '<div class="chip wait">未到</div>';
   }
   var r = el('div', 'row');
-  r.innerHTML = '<div class="av ' + (p.t === '大學' ? 'uni' : 'pri') + '">' +
+  var gk = groupKey(p);
+  r.style.borderLeft = '5px solid ' + GROUPS[gk].color;
+  r.innerHTML = '<div class="av ' + (isTertiary(p) ? 'uni' : 'pri') + '">' +
       esc(String(p.n || '?').slice(0, 1)) + '</div>' +
     '<div class="m"><div class="n">' + esc(p.n) + (p.e ? ' <em>' + esc(p.e) + '</em>' : '') + '</div>' +
-    '<div class="s">' + subLine(p) + '</div></div>' + chip;
+    '<div class="s">' + subLine(p) + '</div>' +
+    '<div style="margin-top:5px">' + groupChip(p, true) + '</div></div>' + chip;
   r.onclick = function(){ openDetail(p); };
   return r;
 }
@@ -861,7 +922,7 @@ function renderList(){
   S.lastQuery = q;
   if(!res.length){
     list.innerHTML = '<div class="banner info">搵唔到「' + esc(q) + '」' +
-      (S.filter? '<br>（已篩選：' + esc(S.filter==='__pri'?'小學組':S.filter==='__direct'?'直邀':S.filter) + '，試下撳「全部」）':'') +
+      (S.filter? '<br>（已篩選：' + esc(S.filter==='__direct'?'直邀':S.filter.indexOf('g:')===0?GROUPS[S.filter.slice(2)].en:S.filter) + '，試下撳「全部」）':'') +
       '</div><div class="small" style="padding:0 4px">未預先登記？用下面「現場補登記」。</div>';
     return;
   }
@@ -878,7 +939,7 @@ function showLate(){
   host.innerHTML = '<div class="grab"></div><div class="big">遲到名單</div>' +
     '<div class="meta">'+rows.length+' 人 · 09:10 之後簽到</div>' +
     (rows.length? rows.map(function(p){
-      return '<div class="kv"><b>'+esc(p.n)+'<br><span style="font-weight:500">'+esc(p.c||'小學/直邀')+'</span></b>' +
+      return '<div class="kv"><b>'+esc(p.n)+'<br><span style="font-weight:500">'+esc(p.c||'直邀')+'</span></b>' +
         '<span>'+hkTime(arr[p.i].t)+'<br><span style="font-weight:500;color:#6B7280">'+esc(arr[p.i].h||'')+'</span></span></div>';
     }).join('') : '<div class="banner info">暫時冇人遲到。</div>') +
     '<button class="act ghost" id="btnCloseLate" style="margin-top:12px">關閉</button>';
@@ -892,7 +953,7 @@ function openDetail(p){
   var a = arrivedOf(p.i);
   var html = '<div class="grab"></div><div class="big">' + esc(p.n) +
     (p.e?'<em>'+esc(p.e)+'</em>':'') + '</div>' +
-    '<div class="meta">' + esc([p.s, p.g?('Group '+p.g):'', p.t].filter(Boolean).join(' · ')) + '</div>';
+    '<div class="meta">' + esc(p.s || '') + '</div>';
   if(a){
     var lateFlag = isLate(a);
     html += '<div class="banner ' + (a.pend?'warn':(lateFlag?'warn':'ok')) + '">' +
@@ -901,10 +962,14 @@ function openDetail(p){
   }else{
     html += '<div class="banner info">準時線：' + esc(cutoff()) + '（' + esc(cutoff()) + ' 之後簽到＝遲到）</div>';
   }
-  html += '<div class="kv"><b>招募公司</b><span>' + esc(p.c || '小學 / 直邀') + '</span></div>' +
-          '<div class="kv"><b>身份</b><span>' + esc(p.t||'—') + '</span></div>' +
+  var gm = groupMeta(p);
+  html += '<div class="grpband" style="background:' + gm.color + ';color:' + gm.ink +
+    (groupKey(p)==='White' ? ';border:1.5px solid #C9CBD0' : '') + '">' +
+    '<b>' + esc(gm.en) + '</b><span>' + esc(gm.zh) + '</span></div>' +
+    '<div class="kv"><b>招募公司</b><span>' + esc(p.c || '直邀') + '</span></div>' +
+          '<div class="kv"><b>身份</b><span>' + (isTertiary(p) ? 'Tertiary 大專／大學' : 'Secondary 中學') + '</span></div>' +
           '<div class="kv"><b>學校</b><span>' + esc(p.s||'—') + '</span></div>' +
-          (p.g? '<div class="kv"><b>組別</b><span>Group ' + esc(p.g) + '</span></div>':'') +
+          '<div class="kv"><b>組別</b><span>' + esc(groupMeta(p).zh) + '</span></div>' +
           '<div class="kv"><b>電話</b><span>' + esc(maskPhone(p.p)) + '</span></div>';
   html += a ? '<button class="act done" disabled>✔ 已簽到</button>' +
               '<button class="act ghost" id="btnAgain">重複簽到（少用）</button>'
@@ -926,6 +991,19 @@ function openDetail(p){
   $('#btnClose').onclick = function(){ hideSheet('#shDetail'); };
 }
 
+function showOkCard(name, school, p){
+  var box = $('#okCard'); if (!box) return;
+  var m = GROUPS[groupKey(p || {})];
+  box.innerHTML = '<div class="okband" style="background:' + m.color + ';color:' + m.ink +
+    (groupKey(p||{})==='White' ? ';border-bottom:1.5px solid #C9CBD0' : '') + '">' + esc(m.en) + '</div>' +
+    '<div class="okbody"><b>' + esc(name) + '</b>' +
+    (school ? '<div class="okschool">' + esc(school) + '</div>' : '') + '</div>' +
+    '<div class="oktick">✓ 已登記</div>';
+  box.classList.add('on');
+  clearTimeout(showOkCard.t);
+  showOkCard.t = setTimeout(function(){ box.classList.remove('on'); }, 2400);
+  box.onclick = function(){ box.classList.remove('on'); };
+}
 function doCheckin(o){
   if(!S.state) return;
   var ts = new Date().toISOString();
@@ -937,6 +1015,9 @@ function doCheckin(o){
   if(o.act==='walkin' && S.state.walk)
     S.state.walk.push({i:o.pid,n:o.name,s:o.school,t:o.type,g:o.group,at:ts,h:item.helper,c:item.company});
   dot('sync'); renderList(); renderHeader(); flush();
+  var pobj = null;
+  (S.state.roster||[]).forEach(function(pp){ if (pp.i === o.pid) pobj = pp; });
+  showOkCard(o.name, o.school, pobj || {t:o.type, g:o.group});
   var late = !isOnTime(ts);
   toast(o.name + ' 於 ' + hkTime(ts) + ' 簽到' + (late ? '（遲到）' : '（準時）'));
 }
@@ -947,15 +1028,18 @@ function openWalk(){
   panel.innerHTML = '<div class="grab"></div><div class="big">現場補登記</div>' +
     '<div class="meta">未預先登記嘅參加者</div>' +
     '<label class="f">身份</label>' +
-    '<div class="seg" id="segType"><button class="on" data-t="小學">小學組</button><button data-t="大學">大學組</button></div>' +
+    '<div class="seg" id="segType"><button class="on" data-t="Secondary">Secondary 中學</button><button data-t="Tertiary">Tertiary 大專·大學</button></div>' +
     '<label class="f" id="lbSchool">學校名 *</label>' +
     '<input class="t" id="wSchool" placeholder="打幾個字就會建議" autocomplete="off">' +
     '<div class="sugg" id="suggBox"></div>' +
     '<label class="f">學生姓名 *</label>' +
     '<input class="t" id="wName" placeholder="英文全名（例：Chan Tai Man）" autocomplete="off" autocapitalize="words">' +
-    '<div class="small" id="nameHint" style="margin-top:6px">小學組請用英文全名，方便對名單。</div>' +
+    '<div class="small" id="nameHint" style="margin-top:6px">中學組請用英文全名，方便對名單。</div>' +
     '<div id="grpWrap"><label class="f">組別</label>' +
-    '<div class="seg" id="segGrp"><button data-g="A">A</button><button data-g="B">B</button><button data-g="C">C</button></div></div>' +
+    '<div class="seg grpseg" id="segGrp">' +
+      ['White','Yellow','Purple'].map(function(k){
+        return '<button data-g="' + k + '" style="border-left:6px solid ' + GROUPS[k].color + '">' + GROUPS[k].en.replace('Secondary · ','') + '</button>';
+      }).join('') + '</div></div>' +
     '<label class="f" id="lbPhone">手機（可留空）</label>' +
     '<input class="t" id="wPhone" inputmode="numeric" placeholder="有就填，冇可以留空" autocomplete="off">' +
     '<button class="act go" id="wGo">加入並簽到</button>' +
@@ -991,17 +1075,17 @@ function openWalk(){
      fires two clicks, must not create two students. */
   var walkPid = 'W' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase();
   var submitting = false;
-  var type='小學', grp='';
+  var type='Secondary', grp='';
   panel.querySelectorAll('#segType button').forEach(function(b){
     b.onclick = function(){
       panel.querySelectorAll('#segType button').forEach(function(x){ x.classList.remove('on'); });
       b.classList.add('on'); type = b.dataset.t;
-      $('#lbSchool').textContent = type==='小學' ? '學校名 *' : '學校（可留空）';
-      $('#wName').placeholder = type==='小學' ? '英文全名（例：Chan Tai Man）' : '中文或英文全名';
-      $('#nameHint').textContent = type==='小學'
-        ? '小學組請用英文全名，方便對名單。' : '大學組中文或英文都得。';
-      $('#lbPhone').textContent = type==='小學' ? '手機（小學多數冇，可留空）' : '手機（可留空）';
-      $('#grpWrap').style.display = type==='小學' ? '' : 'none';
+      $('#lbSchool').textContent = type==='Secondary' ? '學校名 *' : '學校（可留空）';
+      $('#wName').placeholder = type==='Secondary' ? '英文全名（例：Chan Tai Man）' : '中文或英文全名';
+      $('#nameHint').textContent = type==='Secondary'
+        ? '中學組請用英文全名，方便對名單。' : '大專／大學中文或英文都得。';
+      $('#lbPhone').textContent = type==='Secondary' ? '手機（多數冇，可留空）' : '手機（可留空）';
+      $('#grpWrap').style.display = type==='Secondary' ? '' : 'none';
     };
   });
   panel.querySelectorAll('#segGrp button').forEach(function(b){
@@ -1017,7 +1101,7 @@ function openWalk(){
     var name = $('#wName').value.trim(), school = $('#wSchool').value.trim();
     var phone = $('#wPhone').value.replace(/\D/g,'');
     if(!name){ toast('請填姓名'); return; }
-    if(type==='小學' && !school){ toast('小學組要填學校'); return; }
+    if(type==='Secondary' && !school){ toast('中學組要填學校'); return; }
     submitting = true;
     hideSheet('#shWalk');
     doCheckin({pid:walkPid, key:walkPid, act:'walkin', name:name, school:school,
@@ -1034,7 +1118,7 @@ function openStats(){
   var g={A:0,B:0,C:0};
   (st.roster||[]).forEach(function(p){
     var a = arr[p.i]; if(!a) return;
-    if(p.t==='大學') uni++; else pri++;
+    if(isTertiary(p)) uni++; else pri++;
     if(a.ot==='Y') onN++; else lateN++;
     if(p.g && g[p.g]!=null) g[p.g]++;
   });
@@ -1090,7 +1174,7 @@ function exportCsv(){
   var rows=[['person_id','name','school','type','group','phone','company','arrived_hkt','on_time','helper','station']];
   (st.roster||[]).forEach(function(p){
     var a=(st.arr||{})[p.i];
-    rows.push([p.i,p.n,p.s,p.t,p.g||'',p.p||'',p.c||'', a?hkTime(a.t):'', a?(a.ot==='Y'?'Y':(a.ot==='N'?'N':'')):'', a?(a.h||''):'', a?(a.st||''):'']);
+    rows.push([p.i,p.n,p.s,p.t,groupKey(p),p.p||'',p.c||'', a?hkTime(a.t):'', a?(a.ot==='Y'?'Y':(a.ot==='N'?'N':'')):'', a?(a.h||''):'', a?(a.st||''):'']);
   });
   (st.walk||[]).forEach(function(w){
     rows.push([w.i,w.n,w.s||'',w.t||'',w.g||'',w.s||'',w.c||'Walk-in', hkTime(w.at), (hkTime(w.at)<cutoff()?'Y':'N'), w.h||'','']);
