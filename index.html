@@ -481,6 +481,7 @@ function syncNow(silent){
   }).catch(function(e){
     SY.err = true; dot('err');
     if(e.auth) authIssue();
+    else if(e.message === 'PIN') pinRejected();
     else if(!silent) toast('同步失敗，稍後自動重試');
   }).then(function(){ SY.busy=false; });
 }
@@ -514,7 +515,7 @@ function flush(){
       if(S.queue.length) return flush();
       syncNow(true);
     }else{
-      if(j && j.error==='PIN') authIssue('PIN 唔正確');
+      if(j && j.error==='PIN') pinRejected();
       dot('err');
     }
   }).catch(function(){ dot(S.queue.length?'sync':'err'); });
@@ -1185,6 +1186,23 @@ function renderStationGrid(){
     else b.onclick = function(){ claimStation(name); };
     grid.appendChild(b);
   });
+}
+/* A PIN can be rotated from the Sheet at any time; every station must be able to
+   take the new one without clearing data or reloading the page. */
+function pinRejected(){
+  heartbeatStop();
+  pinSet('');
+  if (S.cfg) S.cfg.pin = '';
+  save();
+  document.querySelectorAll('.sheet').forEach(function(x){ x.classList.remove('on'); });
+  $('#v-main').classList.add('hide');
+  $('#v-setup').classList.remove('hide');
+  $('#pickWrap').classList.add('hide');
+  $('#btnStart').classList.remove('hide');
+  $('#inName').value = (S.cfg && S.cfg.helper) || '';
+  $('#inPin').value = '';
+  $('#setupErr').innerHTML = '<div class="banner warn">PIN 已更改，請重新輸入。</div>';
+  setTimeout(function(){ $('#inPin').focus(); }, 200);
 }
 function showPicker(){
   var tn = $('#ttlNote');
