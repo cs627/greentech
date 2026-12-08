@@ -621,7 +621,7 @@ function renderPane(){
 
   var tb = typeBlock();
   if (tb){ html += '<h2>按組別</h2>' + tb; }
-  html += '<h2>按招募公司</h2>';
+  html += '<h2>From</h2>';
   var per = st.perCompany||{}, inv = st.invited||{};
   coList().forEach(function(c){
     var x = per[c]||{arrived:0,ontime:0,late:0};
@@ -1042,7 +1042,7 @@ function openStats(){
 
   var tb2 = typeBlock();
   if (tb2){ html += '<div class="sec">按組別</div>' + tb2; }
-  html += '<div class="sec">按招募公司</div>';
+  html += '<div class="sec">From</div>';
   var per = st.perCompany||{}, inv = st.invited||{};
   coList().forEach(function(c){
     var p2 = per[c]||{arrived:0,ontime:0,late:0};
