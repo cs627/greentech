@@ -197,7 +197,7 @@ input.t:focus,select.t:focus{border-color:var(--red);box-shadow:0 0 0 3px rgba(2
   .shell{grid-template-columns:480px minmax(0,1fr)}
   .pane{padding:26px 34px}
 }
-.pane h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--sub);margin:22px 0 10px;font-weight:800}
+.pane h2{font-size:14px;letter-spacing:.06em;text-transform:uppercase;color:#111;margin:24px 0 10px;font-weight:800}
 .pane h2:first-child{margin-top:0}
 .pane .kpi{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
 .pane .kpi div{background:var(--bg);border:1px solid var(--line);border-radius:14px;padding:14px}
@@ -206,6 +206,13 @@ input.t:focus,select.t:focus{border-color:var(--red);box-shadow:0 0 0 3px rgba(2
 .pane .feed{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:8px}
 .pane .empty{color:var(--sub);font-size:13.5px;padding:14px;background:var(--bg);border-radius:12px}
 .pane .row{margin-bottom:0}
+.typerow{background:#fff;border:1px solid var(--line);border-radius:13px;padding:11px 13px;margin-bottom:8px}
+.tl{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.tl b{font-size:15.5px;font-weight:800}
+.tl span{font-size:13px;color:var(--sub);font-weight:700}
+.tbar{height:8px;border-radius:4px;background:#EDEEF0;margin:7px 0 6px;overflow:hidden}
+.tbar i{display:block;height:100%;border-radius:4px;background:#101214;transition:width .3s}
+.tm{font-size:12.5px;color:var(--sub);font-weight:600}
 </style>
 </head>
 <body>
@@ -528,12 +535,16 @@ function computeStats(){
   var st = S.state || {roster:[], arr:{}, walk:[]};
   var arr = st.arr || {};
   var o = {total:(st.roster||[]).length, arrived:0, on:0, late:0, pri:0, uni:0,
+           totalPri:0, totalUni:0, priOn:0, priLate:0, uniOn:0, uniLate:0,
            groups:{A:0, B:0, C:0}, walk:(st.walk||[]).length};
   (st.roster||[]).forEach(function(p){
+    var uni = p.t === '大學';
+    if (uni) o.totalUni++; else o.totalPri++;
     var a = arr[p.i]; if(!a || a.w) return;
     o.arrived++;
-    if(p.t === '大學') o.uni++; else o.pri++;
-    if(a.ot === 'Y') o.on++; else o.late++;
+    if (uni) o.uni++; else o.pri++;
+    if (a.ot === 'Y'){ o.on++; if (uni) o.uniOn++; else o.priOn++; }
+    else { o.late++; if (uni) o.uniLate++; else o.priLate++; }
     if(p.g && o.groups[p.g] != null) o.groups[p.g]++;
   });
   return o;
@@ -549,12 +560,31 @@ function renderHeader(){
     (st.cfg && st.cfg.demo==='Y' ? ' · 示範名單' : '');
   renderPane();
 }
+/* 大學 vs 小學 progress, used by both the desktop pane and the stats sheet. */
+function typeBlock(){
+  var t = computeStats();
+  var rows = [
+    {k:'大學', total:t.totalUni, got:t.uni, on:t.uniOn, late:t.uniLate},
+    {k:'小學', total:t.totalPri, got:t.pri, on:t.priOn, late:t.priLate}
+  ].filter(function(r){ return r.total > 0 || r.got > 0; });
+  if(!rows.length) return '';
+  var html = '';
+  rows.forEach(function(r){
+    var pct = r.total ? Math.round(r.got / r.total * 100) : 0;
+    html += '<div class="typerow">' +
+      '<div class="tl"><b>' + r.k + '組</b><span>' + r.got + ' / ' + r.total + ' · ' + pct + '%</span></div>' +
+      '<div class="tbar"><i style="width:' + pct + '%"></i></div>' +
+      '<div class="tm">準時 ' + r.on + ' · 遲 ' + r.late + '</div></div>';
+  });
+  return html;
+}
 function renderFilters(){
   var box = $('#filters'); if(!box) return;
   var st = S.state||{}; var invited = st.invited || {};
   var opts = [{k:'', label:'全部 ' + ((st.roster||[]).length)}];
   var hasPri = (st.roster||[]).some(function(p){ return p.t !== '大學'; });
   if(hasPri) opts.push({k:'__pri', label:'小學組'});
+  if((st.roster||[]).some(function(p){ return p.t === '大學'; })) opts.push({k:'__uni', label:'大學組'});
   coList().forEach(function(c){ if(invited[c]) opts.push({k:c, label:c + ' ' + invited[c]}); });
   (invited['(direct)'] && opts.push({k:'__direct', label:'直邀 ' + invited['(direct)']}));
   box.innerHTML = '';
@@ -581,14 +611,17 @@ function renderPane(){
     '<div><b>'+((st.walk||[]).length)+'</b><span>現場補登記</span></div>' +
     '</div>';
 
+  var tb = typeBlock();
+  if (tb){ html += '<h2>按組別</h2>' + tb; }
   html += '<h2>按招募公司</h2>';
   var per = st.perCompany||{}, inv = st.invited||{};
   coList().forEach(function(c){
     var x = per[c]||{arrived:0,ontime:0,late:0};
-    html += '<div class="co-row"><div class="nm">'+esc(c)+'</div><div class="vv">' +
-      '受邀 <b>'+(inv[c]||0)+'</b> · 已到 <b>'+x.arrived+'</b> · ' +
-      '準時 <b style="color:#0E9F6E">'+x.ontime+'</b> · 遲 <b style="color:#B45309">'+x.late+'</b>' +
-      '</div></div>';
+    var tot = inv[c]||0, pct = tot ? Math.round(x.arrived/tot*100) : 0;
+    html += '<div class="typerow"><div class="tl"><b>'+esc(c)+'</b><span>' +
+      x.arrived+' / '+tot+' · '+pct+'%</span></div>' +
+      '<div class="tbar"><i style="width:'+pct+'%"></i></div>' +
+      '<div class="tm">準時 '+x.ontime+' · 遲 '+x.late+'</div></div>';
   });
   if((st.dupes||[]).length){
     html += '<div class="banner warn">⚠️ '+st.dupes.length+' 個學生同時出現喺兩個名單：' +
@@ -647,6 +680,7 @@ function renderPane(){
 function inFilter(p){
   if(!S.filter) return true;
   if(S.filter==='__pri') return p.t !== '大學';
+  if(S.filter==='__uni') return p.t === '大學';
   if(S.filter==='__direct') return !p.c;
   return (p.c||'') === S.filter;
 }
@@ -966,13 +1000,17 @@ function openStats(){
       '<div><b>'+((st.walk||[]).length)+'</b><span>現場補登記</span></div>' +
     '</div>';
 
+  var tb2 = typeBlock();
+  if (tb2){ html += '<div class="sec">按組別</div>' + tb2; }
   html += '<div class="sec">按招募公司</div>';
   var per = st.perCompany||{}, inv = st.invited||{};
   coList().forEach(function(c){
     var p2 = per[c]||{arrived:0,ontime:0,late:0};
-    html += '<div class="co-row"><div class="nm">'+esc(c)+'</div><div class="vv">' +
-      '受邀 <b>'+(inv[c]||0)+'</b> · 已到 <b>'+p2.arrived+'</b><br>' +
-      '準時 <b style="color:#0E9F6E">'+p2.ontime+'</b> · 遲 <b style="color:#B45309">'+p2.late+'</b></div></div>';
+    var tot2 = inv[c]||0, pct2 = tot2 ? Math.round(p2.arrived/tot2*100) : 0;
+    html += '<div class="typerow"><div class="tl"><b>'+esc(c)+'</b><span>' +
+      p2.arrived+' / '+tot2+' · '+pct2+'%</span></div>' +
+      '<div class="tbar"><i style="width:'+pct2+'%"></i></div>' +
+      '<div class="tm">準時 '+p2.ontime+' · 遲 '+p2.late+'</div></div>';
   });
 
   if((st.dupes||[]).length){
