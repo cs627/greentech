@@ -331,7 +331,13 @@ function coList(){
 
 function buildIdx(){
   var r = (S.state && S.state.roster) || [];
-  S.idx = r.map(function(p){ return {p:p, n:norm(p.n+' '+(p.e||'')), ph:normPhone(p.p), sc:norm(p.s||''), co:norm(p.c||'')}; });
+  S.idx = r.map(function(p){
+    var name = norm(p.n + ' ' + (p.e || ''));
+    var school = norm(p.s || '');
+    var company = norm(p.c || '');
+    return {p:p, na:name, sc:school, co:company, ph:normPhone(p.p),
+            hay:name + ' ' + school + ' ' + company};
+  });
 }
 function pending(pid){ for(var i=0;i<S.queue.length;i++){ if(S.queue[i].pid===pid) return S.queue[i]; } return null; }
 function arrivedOf(pid){
@@ -554,56 +560,66 @@ function inFilter(p){
   if(S.filter==='__direct') return !p.c;
   return (p.c||'') === S.filter;
 }
-/* Ranking for the search box. Higher wins; the order matters, not the gaps. */
+/* Ranking for the search box. Higher wins; the order matters, not the gaps.
+   A query is split on spaces, so "樹仁 陳" is two facts that must BOTH match —
+   school and surname — instead of one impossible string "樹仁陳". */
 var SEARCH_WEIGHTS = {
-  NAME_EXACT: 100,      /* 「陳寶瑜」 */
-  NAME_PREFIX: 90,      /* 「陳寶」 */
-  PHONE_PREFIX: 85,     /* 「6392」 */
-  NAME_PART: 70,        /* 「寶瑜」 */
-  PHONE_PART: 65,       /* 「9216」 anywhere in the number */
-  SCHOOL: 40,           /* 「樹仁」 */
-  COMPANY: 25           /* 「Rainmaker」 */
+  FULL_MATCH: 60,       /* the whole query is exactly one name */
+  NAME_EXACT: 40,       /* token == name */
+  NAME_PREFIX: 30,      /* name starts with the token */
+  NAME_PART: 25,        /* token anywhere in the name */
+  PHONE: 20,            /* token (>=3 digits) inside the phone number */
+  SUBSEQ: 12,           /* letters in order but not adjacent: "chpoyu" -> Chan Po Yu */
+  SCHOOL: 15,
+  COMPANY: 8
 };
+function words(q){
+  return String(q == null ? '' : q)
+    .replace(FW, function(c){ return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+    .toLowerCase().split(/[\s,，、;；]+/).filter(function(t){ return t.length; });
+}
+/* letters/digits of `tok` appear in `hay` in order, not necessarily adjacent */
+function subseq(hay, tok){
+  var i = 0;
+  for (var j = 0; j < hay.length && i < tok.length; j++) if (hay[j] === tok[i]) i++;
+  return i === tok.length;
+}
+function tokenScore(r, tok){
+  var digits = tok.replace(/\D/g, '');
+  if (tok === r.na) return SEARCH_WEIGHTS.NAME_EXACT;
+  if (r.na.indexOf(tok) === 0) return SEARCH_WEIGHTS.NAME_PREFIX;
+  if (r.na.indexOf(tok) >= 0) return SEARCH_WEIGHTS.NAME_PART;
+  if (digits.length >= 3 && r.ph.indexOf(digits) >= 0) return SEARCH_WEIGHTS.PHONE;
+  if (tok.length >= 3 && r.na.length && subseq(r.na, tok)) return SEARCH_WEIGHTS.SUBSEQ;
+  if (r.sc.indexOf(tok) >= 0) return SEARCH_WEIGHTS.SCHOOL;
+  if (r.co.indexOf(tok) >= 0) return SEARCH_WEIGHTS.COMPANY;
+  return 0;
+}
 function search(q){
-  var raw = String(q||'').trim(); if(!raw) return [];
-  var nq = norm(raw), pq = normPhone(raw), out = [];
-  for(var i=0;i<S.idx.length;i++){
-    var r = S.idx[i], score = -1;
-    if(!inFilter(r.p)) continue;
-    if(r.n === nq) score = SEARCH_WEIGHTS.NAME_EXACT;
-    else if(r.n.indexOf(nq) === 0) score = SEARCH_WEIGHTS.NAME_PREFIX;
-    else if(r.n.indexOf(nq) >= 0) score = SEARCH_WEIGHTS.NAME_PART;
-    else if(pq.length >= 3 && r.ph.indexOf(pq) >= 0)
-      score = (r.ph.indexOf(pq) === 0 ? SEARCH_WEIGHTS.PHONE_PREFIX : SEARCH_WEIGHTS.PHONE_PART);
-    else if(nq.length >= 2 && r.sc.indexOf(nq) >= 0) score = SEARCH_WEIGHTS.SCHOOL;
-    else if(nq.length >= 3 && r.co.indexOf(nq) >= 0) score = SEARCH_WEIGHTS.COMPANY;
-    if(score > 0) out.push({s:score, p:r.p});
+  var toks = words(q);
+  if (!toks.length) return [];
+  var whole = norm(q);
+  var strict = [], loose = [];
+  for (var i = 0; i < S.idx.length; i++){
+    var r = S.idx[i];
+    if (!inFilter(r.p)) continue;
+    var total = 0, hits = 0;
+    for (var t = 0; t < toks.length; t++){
+      var sc = tokenScore(r, toks[t]);
+      if (sc > 0){ hits++; total += sc; }
+    }
+    if (hits === toks.length){
+      if (norm(r.p.n) === whole || (r.p.e && norm(r.p.e) === whole)) total += SEARCH_WEIGHTS.FULL_MATCH;
+      strict.push({s:total, p:r.p});
+    } else if (toks.length > 1 && hits > 0){
+      loose.push({s:total / 2, p:r.p});      /* partial match -> shown separately */
+    }
   }
-  out.sort(function(a,b){ return b.s-a.s || String(a.p.n).localeCompare(String(b.p.n)); });
-  return out.slice(0,30).map(function(x){ return x.p; });
-}
-function subLine(p){
-  var parts = [p.s, p.g?('Group '+p.g):'', p.t].filter(Boolean);
-  var s = parts.map(esc).join(' · ');
-  if(p.c) s += ' · <span class="co">' + esc(p.c) + '</span>';
-  return s;
-}
-function rowEl(p){
-  var a = arrivedOf(p.i);
-  var r = el('div','row');
-  var chip = '';
-  if(a){
-    if(a.pend) chip = '<div class="chip pend">同步中</div>';
-    else if(isLate(a)) chip = '<div class="chip late">遲 ' + hkTime(a.t) + '</div>';
-    else chip = '<div class="chip here">' + hkTime(a.t) + '</div>';
-  }else{
-    chip = '<div class="chip wait">未到</div>';
-  }
-  r.innerHTML = '<div class="av ' + (p.t==='大學'?'uni':'pri') + '">' + esc((p.n||'?').slice(0,1)) + '</div>' +
-    '<div class="m"><div class="n">' + esc(p.n) + (p.e?' <em>'+esc(p.e)+'</em>':'') + '</div>' +
-    '<div class="s">' + subLine(p) + '</div></div>' + chip;
-  r.onclick = function(){ openDetail(p); };
-  return r;
+  S.weak = false;
+  var out = strict;
+  if (!out.length && loose.length){ S.weak = true; out = loose; }
+  out.sort(function(a, b){ return b.s - a.s || String(a.p.n).localeCompare(String(b.p.n)); });
+  return out.slice(0, 50).map(function(x){ return x.p; });
 }
 function renderList(){
   var list = $('#list'); if(!list) return;
@@ -651,13 +667,15 @@ function renderList(){
     return;
   }
   var res = search(q);
+  S.lastQuery = q;
   if(!res.length){
     list.innerHTML = '<div class="banner info">搵唔到「' + esc(q) + '」' +
       (S.filter? '<br>（已篩選：' + esc(S.filter==='__pri'?'小學組':S.filter==='__direct'?'直邀':S.filter) + '，試下撳「全部」）':'') +
       '</div><div class="small" style="padding:0 4px">未預先登記？用下面「現場補登記」。</div>';
     return;
   }
-  list.innerHTML = '<div class="sec">' + res.length + ' 個結果</div>';
+  list.innerHTML = '<div class="sec">' + res.length + ' 個結果' +
+    (S.weak ? '（只中部分字，可能打錯名）' : '') + '</div>';
   res.forEach(function(p){ list.appendChild(rowEl(p)); });
 }
 
