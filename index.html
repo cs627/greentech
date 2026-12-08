@@ -341,7 +341,7 @@ function coList(){
 
 function buildIdx(){
   var r = (S.state && S.state.roster) || [];
-  S.idx = r.map(function(p){ return {p:p, n:norm(p.n+' '+(p.e||'')), ph:normPhone(p.p), sc:norm(p.s||'')}; });
+  S.idx = r.map(function(p){ return {p:p, n:norm(p.n+' '+(p.e||'')), ph:normPhone(p.p), sc:norm(p.s||''), co:norm(p.c||'')}; });
 }
 function pending(pid){ for(var i=0;i<S.queue.length;i++){ if(S.queue[i].pid===pid) return S.queue[i]; } return null; }
 function arrivedOf(pid){
@@ -567,6 +567,7 @@ function search(q){
     else if(r.n.indexOf(nq) >= 0) score = 70;
     else if(pq.length >= 3 && r.ph.indexOf(pq) >= 0) score = (r.ph.indexOf(pq)===0?85:65);
     else if(nq.length >= 2 && r.sc.indexOf(nq) >= 0) score = 40;
+    else if(nq.length >= 3 && r.co.indexOf(nq) >= 0) score = 25;
     if(score > 0) out.push({s:score, p:r.p});
   }
   out.sort(function(a,b){ return b.s-a.s || String(a.p.n).localeCompare(String(b.p.n)); });
@@ -590,7 +591,7 @@ function rowEl(p){
     chip = '<div class="chip wait">未到</div>';
   }
   r.innerHTML = '<div class="av ' + (p.t==='大學'?'uni':'pri') + '">' + esc((p.n||'?').slice(0,1)) + '</div>' +
-    '<div class="m"><div class="n">' + esc(p.n) + (p.e?'<em>'+esc(p.e)+'</em>':'') + '</div>' +
+    '<div class="m"><div class="n">' + esc(p.n) + (p.e?' <em>'+esc(p.e)+'</em>':'') + '</div>' +
     '<div class="s">' + subLine(p) + '</div></div>' + chip;
   r.onclick = function(){ openDetail(p); };
   return r;
