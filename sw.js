@@ -1,7 +1,7 @@
 /* GreenTech check-in — offline shell cache.
    Network-first for the page (so a deploy lands immediately), cache fallback
    when offline. The API is cross-origin and never cached. */
-var CACHE = 'gt-gt-4';
+var CACHE = 'gt-gt-5';
 var ASSETS = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', function(e){

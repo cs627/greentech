@@ -3,76 +3,27 @@
 <head>
 <meta charset="utf-8">
 <!--
-  ============================================================================
-  HANDOVER NOTES — inlined so this file can be understood on its own.
-  Repo: cs627/greentech  (this file is the whole app; there is no build step)
-  ============================================================================
+  GreenTech Symposium — on-site check-in. One file: HTML + CSS + JS, no build step
+  at runtime (two placeholders are substituted before publishing).
 
-  WHAT THIS IS
-    A one-file check-in app for the GreenTech Symposium. 3-4 helpers at the door
-    search a pre-loaded student roster, tap 確認到達, and the arrival is written to
-    a Google Sheet. It must keep working when the venue Wi-Fi does not, and it
-    must never credit one student to two recruiters. Built for phones first, with
-    a two-pane layout for the laptops at the desk.
+  WHAT IT DOES   helpers search a pre-loaded student roster, tap 確認到達, and the
+                 arrival is written to a Google Sheet. Works with no network; USB
+                 stations converge on the same log. Phones first, two-pane on laptops.
 
-  FILES IN THE REPO
-    index.html             this app (HTML + CSS + JS, no dependencies)
-    sw.js                  service worker (see STRATEGY below)
-    manifest.webmanifest   name/icons for "Add to Home Screen"
-    robots.txt             Disallow: /  — must never be indexed
-    README.md              build + local development
-    API_CONTRACT.md        server contract, queue model, merge rules
-    DEPLOYMENT.md          Sheet tabs, PIN, first-run authorization
+  REPO FILES     index.html (this) · sw.js · manifest.webmanifest · robots.txt
+                 README.md (build + local dev) · API_CONTRACT.md (endpoint, queue
+                 model, merge rules) · DEPLOYMENT.md (Sheet tabs, PIN, first-run
+                 authorization)
 
-  BUILD (. is the app; the only generated values are two strings)
-    python3 /opt/data/greentech/build_site.py
-      reads   /opt/data/greentech/deploy.json
-      writes  github/greentech/index.html  with https://script.google.com/macros/s/AKfycbxQhnQVBaH3f-z-XgdXTQMhXtQZuDglUFuGISI9CsANMdFSvx_E_UrRWzj_TY5-Udme-w/exec and gt-4 replaced
-    deploy.json (written by provision.py / push.py, never hand-edited):
-      { "sheet_id": "1bx…", "sheet_url": "https://docs.google.com/…/edit",
-        "script_id": "1me8…", "deployment_id": "AKfy…",
-        "version": 4, "exec_url": "https://script.google.com/macros/s/…/exec" }
-    The build replaces both placeholders in <meta name="gt-exec"> and in the JS
-    fallback literal. To confirm a build, check that neither the meta tag nor the
-    fallback still contains the literal placeholder.
+  BUILD          python3 greentech/build_site.py  — reads deploy.json, replaces
+                 https://script.google.com/macros/s/AKfycbxQhnQVBaH3f-z-XgdXTQMhXtQZuDglUFuGISI9CsANMdFSvx_E_UrRWzj_TY5-Udme-w/exec (in the meta tag and in EXEC_URL_FALLBACK) and
+                 gt-5 (service-worker cache name).
 
-  SERVER CONTRACT (full text in API_CONTRACT.md)
-    GET  {EXEC_URL}?pin=<pin>&t=<cachebuster>
-         -> {ok:true, data:{roster:[{i,n,e,p,s,g,t,c}], arr:{pid:{t,h,st,c,ot,w}},
-                            walk:[], perCompany:{}, invited:{}, dupes:[],
-                            cfg:{name,cutoff,demo}, ts}}
-         -> {ok:false, error:"PIN"}
-    POST {EXEC_URL}   Content-Type: text/plain  (CORS-safelisted: no preflight)
-         body {pin, act:"checkin"|"walkin"|"undo"|"ping", pid, key, name, school,
-               type, group, phone, company, helper, station}
-         -> {ok:true, dup:bool, self:bool, key, at(ISO), ontime:"Y"|"N", company}
-         -> {ok:false, error:"PIN"|"BUSY"|"BAD_ACTION"|"NOT_FOUND"}
-    `key` is the idempotency key. Server, inside a script lock:
-      1. key already present  -> dup:true, self:true   (replay, no write)
-      2. pid already present  -> dup:true, self:false  (first station wins)
-      3. otherwise append one row to Arrivals
-    `ot` (on time) is computed SERVER-side in Asia/Hong_Kong against
-    Config!cutoff, so a wrong device clock cannot change who is billable.
-
-  STORAGE (all device-local)
-    localStorage   gt_state_v1 snapshot · gt_queue_v1 pending · gt_dead_v1 failed
-                   gt_cfg_v1 station name
-    sessionStorage gt_pin      (cleared when the tab closes)
-
-  SW STRATEGY (sw.js)
-    Network-first for same-origin GET, writing each response into cache "gt-<version>";
-    falls back to cache, then to index.html, when the network fails.
-    Cross-origin requests (the Apps Script API) are never touched or cached.
-    A new build increments the cache name, so old shells are deleted on activate.
-
-  WHY THE FIRST RUN NEEDS AN ADMIN CLICK (DEPLOYMENT.md §2)
-    An Apps Script web app executes with its owner's authority, so Google requires
-    the owner to grant scopes once. Until then requests fail with an authorization error
-    (typically HTTP 403, sometimes an HTML consent page served with 200), which
-    this app surfaces as "連唔到資料庫". After that single Allow, every
-    station only needs the PIN.
-  ============================================================================
+  AUTHORITATIVE DOCS  API contract  -> API_CONTRACT.md
+                      deploy / PIN / Sheet schema -> DEPLOYMENT.md
+                      why the owner must click Allow once -> DEPLOYMENT.md §2
 -->
+
 
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow,noarchive">
@@ -326,8 +277,9 @@ input.t:focus,select.t:focus{border-color:var(--red);box-shadow:0 0 0 3px rgba(2
    EXEC_URL is injected at build time by greentech/build_site.py from deploy.json
    into <meta name="gt-exec"> and the fallback literal below; runtime reads the meta.
    ========================================== */
-var EXEC_URL = (document.querySelector('meta[name="gt-exec"]') || {}).content || '';
-var VERSION = 'gt-4';
+var EXEC_URL_FALLBACK = 'https://script.google.com/macros/s/AKfycbxQhnQVBaH3f-z-XgdXTQMhXtQZuDglUFuGISI9CsANMdFSvx_E_UrRWzj_TY5-Udme-w/exec';
+var EXEC_URL = (document.querySelector('meta[name="gt-exec"]') || {}).content || EXEC_URL_FALLBACK;
+var VERSION = 'gt-5';
 /* Display order for the company chips and the stats table. This is cosmetic:
    the companies themselves come from the server (`invited` keys, i.e. whatever
    the Roster!K column contains); `coList()` adds any company missing here at the
@@ -372,11 +324,7 @@ function save(){
 }
 
 /* ================= api ================= */
-/* Every failure is classified before it reaches the user:
-     .auth      -> the Apps Script deployment has never been authorized
-     .transient -> network blip, 5xx, or a non-JSON body: retry, do not accuse
-   Telling a helper "the database is not activated" when the venue Wi-Fi merely
-   hiccuped sends them to click a link that cannot help. */
+/* .auth = deployment never authorized; .transient = network, 5xx or non-JSON body. */
 function httpJson(url, opts){
   return fetch(url, opts).then(function(r){
     return r.text().then(function(t){
@@ -455,8 +403,7 @@ function arrivedOf(pid){
   return null;
 }
 function cutoff(){ return (S.state && S.state.cfg && S.state.cfg.cutoff) || '09:10'; }
-/* Minutes since midnight in Hong Kong. String comparisons break the moment the
-   server hands back "9:10" instead of "09:10", and read badly at 23:59. */
+/* Minutes since midnight in Asia/Hong_Kong; avoids format and lexicographic edge cases. */
 function hkMinutes(iso){
   var d = new Date(iso); if (isNaN(d)) return null;
   var p = new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Hong_Kong', hour:'2-digit',
@@ -553,7 +500,7 @@ function startTimers(){
 }
 function activationLink(where){
   return '<a class="linkbtn" href="' + esc(EXEC_URL) + '?pin=' + encodeURIComponent((S.cfg||{}).pin||'') +
-    '" target="_blank" rel="noopener">→ ' + where + '：用 dickson@firebean.net 撳一次「Allow」</a>';
+    '" target="_blank" rel="noopener">→ ' + where + '：以管理員帳戶登入並按「Allow」</a>';
 }
 function authIssue(msg){
   var l = $('#list');
@@ -570,8 +517,7 @@ function retryDead(){
   S.dead.forEach(function(d){ d.tries = 0; S.queue.push(d); });
   S.dead = []; save(); toast('重新同步中…'); flush(); renderHeader(); renderList();
 }
-/* One source of truth for every counter on the screen. renderHeader(),
-   renderPane() and openStats() all read this, so the three can never disagree. */
+/* All on-screen counters derive from here. */
 function computeStats(){
   var st = S.state || {roster:[], arr:{}, walk:[]};
   var arr = st.arr || {};
@@ -684,9 +630,8 @@ function inFilter(p){
   if(S.filter==='__direct') return !p.c;
   return (p.c||'') === S.filter;
 }
-/* Ranking for the search box. Higher wins; the order matters, not the gaps.
-   A query is split on spaces, so "樹仁 陳" is two facts that must BOTH match —
-   school and surname — instead of one impossible string "樹仁陳". */
+/* Search ranking. Only the relative order of the weights matters.
+   Queries are split on spaces; every token must match something. */
 var SEARCH_WEIGHTS = {
   FULL_MATCH: 60,       /* the whole query is exactly one name */
   NAME_EXACT: 40,       /* token == name */
@@ -697,8 +642,7 @@ var SEARCH_WEIGHTS = {
   SCHOOL: 15,
   COMPANY: 8
 };
-/* Hong Kong short forms staff actually type. Key = what they type, value =
-   the substring that must appear in the canonical school name. */
+/* Key = user input (normalised at startup), value = substring of the canonical name. */
 var SCHOOL_ALIAS = {
   '中大': '中文大學', '港大': '香港大學', '科大': '科技大學', '理大': '理工大學',
   '城大': '城市大學', '浸大': '浸會大學', '教大': '教育大學', '嶺大': '嶺南大學',
@@ -710,6 +654,10 @@ var SCHOOL_ALIAS = {
   'hkmu': '都會大學', 'hsuhk': '恒生大學', 'syu': '樹仁大學', 'hksyu': '樹仁大學',
   'sfu': '芳濟各大學'
 };
+Object.keys(SCHOOL_ALIAS).forEach(function(k){
+  var nk = norm(k);
+  if (nk !== k) SCHOOL_ALIAS[nk] = SCHOOL_ALIAS[k];
+});
 function words(q){
   return String(q == null ? '' : q)
     .replace(FW, function(c){ return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
@@ -1023,6 +971,9 @@ function openStats(){
   $('#btnExport').onclick = exportCsv;
 }
 
+/* CSV mirror of what this device holds: person_id, name, school, type, group,
+   phone, company, arrival (HH:MM HKT), on-time flag, helper, station.
+   UTF-8 with BOM so Excel opens the Chinese columns correctly. */
 function exportCsv(){
   var st = S.state||{};
   var rows=[['person_id','name','school','type','group','phone','company','arrived_hkt','on_time','helper','station']];
