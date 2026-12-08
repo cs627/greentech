@@ -239,7 +239,7 @@ input.t:focus,select.t:focus{border-color:var(--red);box-shadow:0 0 0 3px rgba(2
     <div id="pickWrap" class="hide">
       <div class="sec">揀你負責嘅工作站</div>
       <div class="stations" id="stationGrid"></div>
-      <div class="small">有人用緊嘅站會變灰。<br>該部機 3 分鐘冇心跳，個站會自動釋放。</div>
+      <div class="small">有人用緊嘅站會變灰。<br><span id="ttlNote">該部機數分鐘冇心跳，個站會自動釋放。</span></div>
     </div>
   </div>
 </div>
@@ -446,6 +446,11 @@ function isLate(a){ return a && a.ot !== 'Y'; }
 
 function mergeSnapshot(d){
   S.state = d;
+  if (d.cfg){
+    if (+d.cfg.heartbeat_ms) LEASE.heartbeat = +d.cfg.heartbeat_ms;
+    if (+d.cfg.ttl_ms) LEASE.ttl = +d.cfg.ttl_ms;
+    if (HB.t){ heartbeatStop(); heartbeatStart(); }
+  }
   var keep = [];
   S.queue.forEach(function(item){
     var a = d.arr && (d.arr[item.pid] || d.arr[item.key]);
@@ -527,10 +532,13 @@ function activationLink(where){
 function authIssue(msg){
   var l = $('#list');
   if(!l) return;
-  l.innerHTML = '<div class="banner bad">' + (msg||'資料庫未啟動，需管理員授權。') + '</div>' +
+  l.innerHTML = '<div class="banner bad">' + (msg||'Apps Script 授權未完成，需要專案擁有者撳一次「Allow」。') + '</div>' +
     '<a class="linkbtn" href="' + esc(EXEC_URL) + '?pin=' + encodeURIComponent((S.cfg||{}).pin||'') +
     '" target="_blank" rel="noopener">→ 撳呢度啟用資料庫（管理員）</a>' +
-    '<div class="small">以管理員帳戶登入並按「Allow」。授權後，各工作站無需重複操作。</div>';
+    '<button class="act ghost" id="btnRetrySync">已授權 · 重新同步</button>' +
+    '<div class="small">以專案擁有者帳戶登入並按「Allow」。授權後各工作站無需重複操作。</div>';
+  var rb = $('#btnRetrySync');
+  if (rb) rb.onclick = function(){ l.innerHTML = ''; syncNow(false); };
 }
 
 /* ================= header / filters ================= */
@@ -615,7 +623,7 @@ function renderPane(){
   var total = stats.total, on = stats.on, late = stats.late, arrived = stats.arrived;
   var html = '<h2>即時狀況</h2><div class="kpi">' +
     '<div><b>'+arrived+'</b><span>已到 / '+total+'</span></div>' +
-    '<div><b style="color:#0E9F6E">'+on+'</b><span>準時（可計費）</span></div>' +
+    '<div><b style="color:#0E9F6E">'+on+'</b><span>準時</span></div>' +
     '<div><b style="color:#B45309">'+late+'</b><span>遲到</span></div>' +
     '<div><b>'+((st.walk||[]).length)+'</b><span>現場補登記</span></div>' +
     '</div>';
@@ -1036,7 +1044,7 @@ function openStats(){
       '<div><b>'+(total?Math.round(arrived/total*100):0)+'%</b><span>到達率</span></div>' +
     '</div>' +
     '<div class="stat">' +
-      '<div><b style="color:#0E9F6E">'+onN+'</b><span>準時（可計費）</span></div>' +
+      '<div><b style="color:#0E9F6E">'+onN+'</b><span>準時</span></div>' +
       '<div><b style="color:#B45309">'+lateN+'</b><span>遲到</span></div>' +
       '<div><b>'+((st.walk||[]).length)+'</b><span>現場補登記</span></div>' +
     '</div>';
@@ -1176,6 +1184,8 @@ function renderStationGrid(){
   });
 }
 function showPicker(){
+  var tn = $('#ttlNote');
+  if (tn) tn.textContent = '該部機 ' + Math.round(LEASE.ttl / 60000) + ' 分鐘冇心跳，個站會自動釋放。';
   $('#pickWrap').classList.remove('hide');
   $('#btnStart').classList.add('hide');
   renderStationGrid();
@@ -1204,7 +1214,7 @@ function heartbeatStart(){
     if (!S.cfg || !S.cfg.station) return;
     apiPost({act:'station_claim', station:S.cfg.station, helper:S.cfg.helper, device:S.device})
       .then(function(j){ if (j && j.taken) lostStation(j); }).catch(function(){});
-  }, 45000);
+  }, LEASE.heartbeat);
 }
 function heartbeatStop(){ if (HB.t) clearInterval(HB.t); HB.t = null; }
 function lostStation(j){
@@ -1250,12 +1260,16 @@ function doSetup(){
   }).catch(function(e){
     if (S.state){ toast('離線：用本機名單，站位狀態可能過時', 5000); return; }
     var msg;
-    if (e.auth) msg = '<div class="banner warn">資料庫需管理員首次授權。</div>' + activationLink('如果未啟用過') +
-        '<div class="small">授權頁面顯示 JSON 即代表已啟用；返回此頁再撳「下一步」。</div>';
+    if (e.auth) msg = '<div class="banner warn">Apps Script 授權未完成：需要專案擁有者嘅 Google 帳戶撳一次「Allow」。</div>' +
+        activationLink('開啟授權頁面') +
+        '<button class="act ghost" id="btnRetryAuth">已授權 · 重試</button>' +
+        '<div class="small">授權頁面顯示一段 JSON 就代表成功。其他工作站唔需要再授權，只需 PIN。</div>';
     else if (e.message === 'PIN') msg = '<div class="banner bad">PIN 唔正確</div>';
     else msg = '<div class="banner bad">連唔到資料庫：' + esc(e.message) + '</div>' +
         '<div class="small">檢查網絡後再撳「下一步」。</div>';
     $('#setupErr').innerHTML = msg;
+    var rb = $('#btnRetryAuth');
+    if (rb) rb.onclick = function(){ $('#setupErr').innerHTML = ''; doSetup(); };
   });
 }
 
