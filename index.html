@@ -8,6 +8,13 @@
   Repo: cs627/greentech  (this file is the whole app; there is no build step)
   ============================================================================
 
+  WHAT THIS IS
+    A one-file check-in app for the GreenTech Symposium. 3-4 helpers at the door
+    search a pre-loaded student roster, tap 確認到達, and the arrival is written to
+    a Google Sheet. It must keep working when the venue Wi-Fi does not, and it
+    must never credit one student to two recruiters. Built for phones first, with
+    a two-pane layout for the laptops at the desk.
+
   FILES IN THE REPO
     index.html             this app (HTML + CSS + JS, no dependencies)
     sw.js                  service worker (see STRATEGY below)
@@ -25,8 +32,9 @@
       { "sheet_id": "1bx…", "sheet_url": "https://docs.google.com/…/edit",
         "script_id": "1me8…", "deployment_id": "AKfy…",
         "version": 4, "exec_url": "https://script.google.com/macros/s/…/exec" }
-    The build substitutes both placeholders into <meta name="gt-exec"> and the JS
-    fallback literal; a correct build greps 0 for "https://script.google.com/macros/s/AKfycbxQhnQVBaH3f-z-XgdXTQMhXtQZuDglUFuGISI9CsANMdFSvx_E_UrRWzj_TY5-Udme-w/exec".
+    The build replaces both placeholders in <meta name="gt-exec"> and in the JS
+    fallback literal. To confirm a build, check that neither the meta tag nor the
+    fallback still contains the literal placeholder.
 
   SERVER CONTRACT (full text in API_CONTRACT.md)
     GET  {EXEC_URL}?pin=<pin>&t=<cachebuster>
@@ -59,8 +67,9 @@
 
   WHY THE FIRST RUN NEEDS AN ADMIN CLICK (DEPLOYMENT.md §2)
     An Apps Script web app executes with its owner's authority, so Google requires
-    the owner to grant scopes once. Until then every request is an HTTP 403 page,
-    which is what this app reports as "連唔到資料庫". After that single Allow, every
+    the owner to grant scopes once. Until then requests fail with an authorization error
+    (typically HTTP 403, sometimes an HTML consent page served with 200), which
+    this app surfaces as "連唔到資料庫". After that single Allow, every
     station only needs the PIN.
   ============================================================================
 -->
@@ -363,22 +372,43 @@ function save(){
 }
 
 /* ================= api ================= */
+/* Every failure is classified before it reaches the user:
+     .auth      -> the Apps Script deployment has never been authorized
+     .transient -> network blip, 5xx, or a non-JSON body: retry, do not accuse
+   Telling a helper "the database is not activated" when the venue Wi-Fi merely
+   hiccuped sends them to click a link that cannot help. */
+function httpJson(url, opts){
+  return fetch(url, opts).then(function(r){
+    return r.text().then(function(t){
+      var head = String(t || '').slice(0, 4000);
+      var authish = /Access denied|You need access|Authorization is required|accounts\.google\.com|Service Login|Sign in - Google/i.test(head);
+      if (r.status === 401 || r.status === 403 || (authish && r.status === 200)) {
+        var a = new Error('AUTH'); a.auth = true; throw a;
+      }
+      if (!r.ok) {
+        var h = new Error('HTTP ' + r.status); h.transient = true; throw h;
+      }
+      try { return JSON.parse(t); }
+      catch (e) {
+        var n = new Error('NOT_JSON'); n.transient = true; n.raw = head.slice(0, 200); throw n;
+      }
+    });
+  }, function(){
+    var e = new Error('NETWORK'); e.transient = true; e.net = true; throw e;
+  });
+}
 function apiGet(){
   var u = EXEC_URL + '?pin=' + encodeURIComponent(S.cfg.pin) + '&t=' + Date.now();
-  return fetch(u, {cache:'no-store'}).then(function(r){ return r.text(); }).then(function(t){
-    var j; try{ j = JSON.parse(t); }catch(e){ throw new Error('NOT_JSON'); }
+  return httpJson(u, {cache:'no-store'}).then(function(j){
     if(!j.ok) throw new Error(j.error||'ERR');
     return j.data;
   });
 }
 function apiPost(body){
   body.pin = S.cfg.pin;
-  return fetch(EXEC_URL, {
+  return httpJson(EXEC_URL, {
     method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
     body: JSON.stringify(body), cache:'no-store'
-  }).then(function(r){ return r.text(); }).then(function(t){
-    var j; try{ j=JSON.parse(t); }catch(e){ throw new Error('NOT_JSON'); }
-    return j;
   });
 }
 
@@ -402,8 +432,17 @@ function buildIdx(){
     var name = norm(p.n + ' ' + (p.e || ''));
     var school = norm(p.s || '');
     var company = norm(p.c || '');
-    return {p:p, na:name, sc:school, co:company, ph:normPhone(p.p),
-            hay:name + ' ' + school + ' ' + company};
+    /* Roster school names are canonical, but staff type 中大 / CUHK / 港大.
+       Fold every known short form whose canonical form is this school INTO the
+       index, so both directions match without normalising the query. */
+    var alias = '';
+    for (var k in SCHOOL_ALIAS){
+      if (school.indexOf(norm(SCHOOL_ALIAS[k])) >= 0) alias += ' ' + norm(k);
+    }
+    /* canonical name and short forms are kept apart: "po" must not match the
+       alias blob "polyu", but "cuhk" must. */
+    return {p:p, na:name, sc:school, sca:alias, co:company, ph:normPhone(p.p),
+            hay:name + ' ' + school + ' ' + alias + ' ' + company};
   });
 }
 function pending(pid){ for(var i=0;i<S.queue.length;i++){ if(S.queue[i].pid===pid) return S.queue[i]; } return null; }
@@ -412,10 +451,28 @@ function arrivedOf(pid){
   if(a) return a;
   var q = pending(pid);
   if(q) return {t:q.ts, h:q.helper, st:q.station, c:q.company, w:q.act==='walkin', pend:true,
-                ot: (hkTime(q.ts) < cutoff()) ? 'Y':'N'};
+                ot: isOnTime(q.ts) ? 'Y':'N'};
   return null;
 }
 function cutoff(){ return (S.state && S.state.cfg && S.state.cfg.cutoff) || '09:10'; }
+/* Minutes since midnight in Hong Kong. String comparisons break the moment the
+   server hands back "9:10" instead of "09:10", and read badly at 23:59. */
+function hkMinutes(iso){
+  var d = new Date(iso); if (isNaN(d)) return null;
+  var p = new Intl.DateTimeFormat('en-GB', {timeZone:'Asia/Hong_Kong', hour:'2-digit',
+    minute:'2-digit', hour12:false}).formatToParts(d);
+  var h = 0, m = 0;
+  p.forEach(function(x){ if (x.type === 'hour') h = +x.value; if (x.type === 'minute') m = +x.value; });
+  return h * 60 + m;
+}
+function cutoffMinutes(){
+  var m = /^(\d{1,2}):(\d{2})$/.exec(String(cutoff()));
+  return m ? (+m[1]) * 60 + (+m[2]) : 9 * 60 + 10;
+}
+function isOnTime(iso){
+  var mins = hkMinutes(iso);
+  return mins != null && mins < cutoffMinutes();
+}
 function isLate(a){ return a && a.ot !== 'Y'; }
 
 function mergeSnapshot(d){
@@ -446,7 +503,7 @@ function syncNow(silent){
     dot(S.queue.length? 'sync':'ok');
   }).catch(function(e){
     SY.err = true; dot('err');
-    if(e.message==='NOT_JSON' || e.name==='TypeError') authIssue();
+    if(e.auth) authIssue();
     else if(!silent) toast('同步失敗，稍後自動重試');
   }).then(function(){ SY.busy=false; });
 }
@@ -471,7 +528,7 @@ function flush(){
         toast('重複簽到：' + item.name + ' 已由 ' + (j.helper||'其他站') + ' 於 ' + hkTime(j.at) + ' 簽到', 6000);
       }else{
         S.state.arr[item.pid] = {t:(j.at||item.ts), h:item.helper, st:item.station,
-                                 c:(j.company||item.company), ot:(j.ontime|| (hkTime(item.ts)<cutoff()?'Y':'N')),
+                                 c:(j.company||item.company), ot:(j.ontime|| (isOnTime(item.ts)?'Y':'N')),
                                  w:item.act==='walkin'};
       }
       S.queue.shift(); save();
@@ -660,6 +717,10 @@ function words(q){
 }
 /* letters/digits of `tok` appear in `hay` in order, not necessarily adjacent */
 function subseq(hay, tok){
+  /* Guard: the first two characters must be adjacent somewhere, otherwise
+     "cuhk" matches "Cheung Cheuk Hin" (c…u…h…k) and every school search is
+     polluted. Typing the start of a name is what people actually do. */
+  if (tok.length >= 2 && hay.indexOf(tok.slice(0, 2)) < 0) return false;
   var i = 0;
   for (var j = 0; j < hay.length && i < tok.length; j++) if (hay[j] === tok[i]) i++;
   return i === tok.length;
@@ -670,10 +731,11 @@ function tokenScore(r, tok){
   if (r.na.indexOf(tok) === 0) return SEARCH_WEIGHTS.NAME_PREFIX;
   if (r.na.indexOf(tok) >= 0) return SEARCH_WEIGHTS.NAME_PART;
   if (digits.length >= 3 && r.ph.indexOf(digits) >= 0) return SEARCH_WEIGHTS.PHONE;
+  if (tok.length >= 2 && r.sc.indexOf(tok) >= 0) return SEARCH_WEIGHTS.SCHOOL;
+  var canon = SCHOOL_ALIAS[tok];
+  if (canon && r.sc.indexOf(norm(canon)) >= 0) return SEARCH_WEIGHTS.SCHOOL;
+  if (tok.length >= 3 && r.sca.indexOf(tok) >= 0) return SEARCH_WEIGHTS.SCHOOL;
   if (tok.length >= 3 && r.na.length && subseq(r.na, tok)) return SEARCH_WEIGHTS.SUBSEQ;
-  if (r.sc.indexOf(tok) >= 0) return SEARCH_WEIGHTS.SCHOOL;
-  var alias = SCHOOL_ALIAS[tok];
-  if (alias && r.sc.indexOf(alias) >= 0) return SEARCH_WEIGHTS.SCHOOL;
   if (r.co.indexOf(tok) >= 0) return SEARCH_WEIGHTS.COMPANY;
   return 0;
 }
@@ -852,7 +914,7 @@ function doCheckin(o){
   if(o.act==='walkin' && S.state.walk)
     S.state.walk.push({i:o.pid,n:o.name,s:o.school,t:o.type,g:o.group,at:ts,h:item.helper,c:item.company});
   dot('sync'); renderList(); renderHeader(); flush();
-  var late = hkTime(ts) >= cutoff();
+  var late = !isOnTime(ts);
   toast(o.name + ' 於 ' + hkTime(ts) + ' 簽到' + (late ? '（遲到）' : '（準時）'));
 }
 
@@ -874,6 +936,10 @@ function openWalk(){
     '<button class="act go" id="wGo">加入並簽到</button>' +
     '<button class="act ghost" id="wCancel" style="margin-top:8px">取消</button>';
   showSheet('#shWalk');
+  /* One pid for the whole dialog: tapping the button twice, or a double-tap that
+     fires two clicks, must not create two students. */
+  var walkPid = 'W' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase();
+  var submitting = false;
   var type='小學', grp='';
   panel.querySelectorAll('#segType button').forEach(function(b){
     b.onclick = function(){
@@ -892,13 +958,15 @@ function openWalk(){
   });
   $('#wCancel').onclick = function(){ hideSheet('#shWalk'); };
   $('#wGo').onclick = function(){
+    if(submitting) return;
     var name = $('#wName').value.trim(), school = $('#wSchool').value.trim();
     var phone = $('#wPhone').value.replace(/\D/g,'');
     if(!name){ toast('請填姓名'); return; }
     if(type==='小學' && !school){ toast('小學組要填學校'); return; }
-    var pid = 'W'+Date.now().toString(36).toUpperCase()+Math.random().toString(36).slice(2,4).toUpperCase();
+    submitting = true;
     hideSheet('#shWalk');
-    doCheckin({pid:pid, key:pid, act:'walkin', name:name, school:school, type:type, group:grp, phone:phone, company:'Walk-in'});
+    doCheckin({pid:walkPid, key:walkPid, act:'walkin', name:name, school:school,
+               type:type, group:grp, phone:phone, company:'Walk-in'});
   };
   setTimeout(function(){ $('#wName').focus(); }, 250);
 }
