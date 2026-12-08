@@ -566,15 +566,15 @@ function typeBlock(){
   var rows = [
     {k:'大學', total:t.totalUni, got:t.uni, on:t.uniOn, late:t.uniLate},
     {k:'小學', total:t.totalPri, got:t.pri, on:t.priOn, late:t.priLate}
-  ].filter(function(r){ return r.total > 0 || r.got > 0; });
-  if(!rows.length) return '';
+  ];
   var html = '';
   rows.forEach(function(r){
     var pct = r.total ? Math.round(r.got / r.total * 100) : 0;
+    var right = r.total ? (r.got + ' / ' + r.total + ' · ' + pct + '%') : '尚未匯入名單';
     html += '<div class="typerow">' +
-      '<div class="tl"><b>' + r.k + '組</b><span>' + r.got + ' / ' + r.total + ' · ' + pct + '%</span></div>' +
+      '<div class="tl"><b>' + r.k + '組</b><span>' + right + '</span></div>' +
       '<div class="tbar"><i style="width:' + pct + '%"></i></div>' +
-      '<div class="tm">準時 ' + r.on + ' · 遲 ' + r.late + '</div></div>';
+      '<div class="tm">' + (r.total ? ('準時 ' + r.on + ' · 遲 ' + r.late) : '—') + '</div></div>';
   });
   return html;
 }
