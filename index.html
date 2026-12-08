@@ -195,7 +195,7 @@ input.t:focus,select.t:focus{border-color:var(--red);box-shadow:0 0 0 3px rgba(2
 <div id="v-setup">
   <header><div class="t"><b>GreenTech 簽到</b><span>首次設定 · 只需做一次</span></div></header>
   <div style="padding:6px 16px 120px">
-    <div class="banner info" id="setupNote">每部機只需設定一次。之後就算斷網，一開即用。</div>
+    <div class="banner info" id="setupNote">每部機只需設定一次。離線時使用本機已緩存嘅名單。</div>
     <label class="f">工作站名稱 / HELPER 名</label>
     <input class="t" id="inStation" placeholder="例：Station 1 · Amy" autocomplete="off">
     <label class="f">現場 PIN</label>
@@ -245,24 +245,14 @@ input.t:focus,select.t:focus{border-color:var(--red);box-shadow:0 0 0 3px rgba(2
 
 <script>
 /* ================= CONFIG =================
-   EXEC_URL = the live Apps Script web-app /exec URL. It is injected at build
-   time by greentech/build_site.py (from deploy.json -> exec_url) into BOTH the
-   <meta name="gt-exec"> tag and the fallback literal below, so the served file
-   never contains a placeholder. Runtime reads the meta tag.
-
-   API contract (implemented in greentech/gas/Code.gs):
-     GET  {EXEC_URL}?pin=<pin>&t=<cachebuster>
-          -> {ok:true, data:{roster:[{i,n,e,p,s,g,t,c}], arr:{pid:{t,h,st,c,ot,w}},
-                             walk:[], perCompany:{}, invited:{}, dupes:[],
-                             cfg:{name,cutoff,demo}, ts}}
-          -> {ok:false, error:'PIN'}
-     POST {EXEC_URL}   Content-Type: text/plain  (CORS-safelisted -> no preflight)
-          body {pin, act:'checkin'|'walkin'|'undo'|'ping', pid, key, name, school,
-                type, group, phone, company, helper, station}
-          -> {ok:true, dup:bool, self:bool, key, at(ISO), ontime:'Y'|'N', company}
-          -> {ok:false, error:'PIN'|'BUSY'|'BAD_ACTION'|'NOT_FOUND'}
-     `key` is the idempotency key: replaying the same key never writes twice, and
-     a second station trying the same `pid` gets dup:true with the first helper.
+   Contract, deployment and queue semantics: see API_CONTRACT.md / DEPLOYMENT.md
+   in the repo root. Summary:
+     GET  {EXEC_URL}?pin=<pin>&t=<cachebuster> -> {ok:true,data:{...}} | {ok:false,error:'PIN'}
+     POST {EXEC_URL}  Content-Type: text/plain  body {pin,act,pid,key,...}
+          -> {ok:true,dup,self,key,at,ontime,company} | {ok:false,error:'PIN'|'BUSY'|'BAD_ACTION'}
+   `key` is the idempotency key: replaying the same key never writes twice.
+   EXEC_URL is injected at build time by greentech/build_site.py from deploy.json
+   into <meta name="gt-exec"> and the fallback literal below; runtime reads the meta.
    ========================================== */
 var EXEC_URL = (document.querySelector('meta[name="gt-exec"]') || {}).content || '';
 var VERSION = 'gt-4';
@@ -362,7 +352,7 @@ function mergeSnapshot(d){
     var a = d.arr && (d.arr[item.pid] || d.arr[item.key]);
     if(a){
       if(a.h && item.helper && a.h !== item.helper && !item.notified){
-        toast('⚠️ ' + item.name + ' 已由 ' + a.h + ' 於 ' + hkTime(a.t) + ' 簽到', 6000);
+        toast('重複簽到：' + item.name + ' 已由 ' + (a.h||'其他站') + ' 於 ' + hkTime(a.t) + ' 簽到', 6000);
       }
       return;
     }
@@ -394,7 +384,7 @@ function flush(){
   if(item.tries > 30){                 /* dead letter — never silently dropped */
     item.failedAt = new Date().toISOString();
     S.dead.push(item); S.queue.shift(); save(); renderHeader();
-    toast('⚠️ ' + item.name + ' 未能同步，已放入待處理', 6000);
+    toast('同步失敗：' + item.name + ' 已存入待處理', 6000);
     return flush();
   }
   return apiPost({act:item.act, pid:item.pid, key:item.key, name:item.name, school:item.school,
@@ -405,7 +395,7 @@ function flush(){
       if(!S.state.arr) S.state.arr = {};
       if(j.dup && !j.self){
         S.state.arr[item.pid] = {t:j.at, h:j.helper, w:false, ot:j.ontime||''};
-        toast('⚠️ ' + item.name + ' 已由 ' + (j.helper||'其他站') + ' 於 ' + hkTime(j.at) + ' 簽到', 6000);
+        toast('重複簽到：' + item.name + ' 已由 ' + (j.helper||'其他站') + ' 於 ' + hkTime(j.at) + ' 簽到', 6000);
       }else{
         S.state.arr[item.pid] = {t:(j.at||item.ts), h:item.helper, st:item.station,
                                  c:(j.company||item.company), ot:(j.ontime|| (hkTime(item.ts)<cutoff()?'Y':'N')),
@@ -438,10 +428,10 @@ function activationLink(where){
 function authIssue(msg){
   var l = $('#list');
   if(!l) return;
-  l.innerHTML = '<div class="banner bad">' + (msg||'資料庫未啟動（一次性管理員授權）') + '</div>' +
+  l.innerHTML = '<div class="banner bad">' + (msg||'資料庫未啟動，需管理員授權。') + '</div>' +
     '<a class="linkbtn" href="' + esc(EXEC_URL) + '?pin=' + encodeURIComponent((S.cfg||{}).pin||'') +
     '" target="_blank" rel="noopener">→ 撳呢度啟用資料庫（管理員）</a>' +
-    '<div class="small">用 dickson@firebean.net 登入，撳「Allow」。之後所有人用都唔會再見到。</div>';
+    '<div class="small">以管理員帳戶登入並按「Allow」。授權後，各工作站無需重複操作。</div>';
 }
 
 /* ================= header / filters ================= */
@@ -450,14 +440,26 @@ function retryDead(){
   S.dead.forEach(function(d){ d.tries = 0; S.queue.push(d); });
   S.dead = []; save(); toast('重新同步中…'); flush(); renderHeader(); renderList();
 }
+/* One source of truth for every counter on the screen. renderHeader(),
+   renderPane() and openStats() all read this, so the three can never disagree. */
+function computeStats(){
+  var st = S.state || {roster:[], arr:{}, walk:[]};
+  var arr = st.arr || {};
+  var o = {total:(st.roster||[]).length, arrived:0, on:0, late:0, pri:0, uni:0,
+           groups:{A:0, B:0, C:0}, walk:(st.walk||[]).length};
+  (st.roster||[]).forEach(function(p){
+    var a = arr[p.i]; if(!a || a.w) return;
+    o.arrived++;
+    if(p.t === '大學') o.uni++; else o.pri++;
+    if(a.ot === 'Y') o.on++; else o.late++;
+    if(p.g && o.groups[p.g] != null) o.groups[p.g]++;
+  });
+  return o;
+}
 function renderHeader(){
   var st = S.state; if(!st) return;
-  var total = (st.roster||[]).length;
-  var arr = st.arr||{};
-  var arrived = 0, late = 0;
-  Object.keys(arr).forEach(function(k){
-    if(arr[k] && !arr[k].w){ arrived++; if(arr[k].ot!=='Y') late++; }
-  });
+  var stats = computeStats();
+  var total = stats.total, arrived = stats.arrived, late = stats.late;
   $('#hEv').textContent = (st.cfg && st.cfg.name) || 'GreenTech 簽到';
   $('#hSub').textContent = (S.cfg?S.cfg.station:'') + ' · 已到 ' + arrived + '/' + total +
     (late? (' · 遲 ' + late) : '') +
@@ -487,13 +489,9 @@ function renderPane(){
   var box = $('#paneInner'); if(!box) return;
   var st = S.state;
   if(!st){ box.innerHTML = ''; return; }
+  var stats = computeStats();
   var arr = st.arr || {};
-  var total = (st.roster||[]).length;
-  var on=0, late=0, arrived=0;
-  Object.keys(arr).forEach(function(k){
-    var a = arr[k]; if(!a || a.w) return;
-    arrived++; if(a.ot==='Y') on++; else late++;
-  });
+  var total = stats.total, on = stats.on, late = stats.late, arrived = stats.arrived;
   var html = '<h2>即時狀況</h2><div class="kpi">' +
     '<div><b>'+arrived+'</b><span>已到 / '+total+'</span></div>' +
     '<div><b style="color:#0E9F6E">'+on+'</b><span>準時（可計費）</span></div>' +
@@ -556,18 +554,29 @@ function inFilter(p){
   if(S.filter==='__direct') return !p.c;
   return (p.c||'') === S.filter;
 }
+/* Ranking for the search box. Higher wins; the order matters, not the gaps. */
+var SEARCH_WEIGHTS = {
+  NAME_EXACT: 100,      /* 「陳寶瑜」 */
+  NAME_PREFIX: 90,      /* 「陳寶」 */
+  PHONE_PREFIX: 85,     /* 「6392」 */
+  NAME_PART: 70,        /* 「寶瑜」 */
+  PHONE_PART: 65,       /* 「9216」 anywhere in the number */
+  SCHOOL: 40,           /* 「樹仁」 */
+  COMPANY: 25           /* 「Rainmaker」 */
+};
 function search(q){
   var raw = String(q||'').trim(); if(!raw) return [];
   var nq = norm(raw), pq = normPhone(raw), out = [];
   for(var i=0;i<S.idx.length;i++){
     var r = S.idx[i], score = -1;
     if(!inFilter(r.p)) continue;
-    if(r.n === nq) score = 100;
-    else if(r.n.indexOf(nq) === 0) score = 90;
-    else if(r.n.indexOf(nq) >= 0) score = 70;
-    else if(pq.length >= 3 && r.ph.indexOf(pq) >= 0) score = (r.ph.indexOf(pq)===0?85:65);
-    else if(nq.length >= 2 && r.sc.indexOf(nq) >= 0) score = 40;
-    else if(nq.length >= 3 && r.co.indexOf(nq) >= 0) score = 25;
+    if(r.n === nq) score = SEARCH_WEIGHTS.NAME_EXACT;
+    else if(r.n.indexOf(nq) === 0) score = SEARCH_WEIGHTS.NAME_PREFIX;
+    else if(r.n.indexOf(nq) >= 0) score = SEARCH_WEIGHTS.NAME_PART;
+    else if(pq.length >= 3 && r.ph.indexOf(pq) >= 0)
+      score = (r.ph.indexOf(pq) === 0 ? SEARCH_WEIGHTS.PHONE_PREFIX : SEARCH_WEIGHTS.PHONE_PART);
+    else if(nq.length >= 2 && r.sc.indexOf(nq) >= 0) score = SEARCH_WEIGHTS.SCHOOL;
+    else if(nq.length >= 3 && r.co.indexOf(nq) >= 0) score = SEARCH_WEIGHTS.COMPANY;
     if(score > 0) out.push({s:score, p:r.p});
   }
   out.sort(function(a,b){ return b.s-a.s || String(a.p.n).localeCompare(String(b.p.n)); });
@@ -600,7 +609,7 @@ function renderList(){
   var list = $('#list'); if(!list) return;
   var q = $('#q').value;
   if(S.dead.length){
-    var bar = el('div','banner bad','⚠️ ' + S.dead.length + ' 筆記錄未能同步（已保留喺本機）。<br>' +
+    var bar = el('div','banner bad', S.dead.length + ' 筆記錄未能同步（已保留喺本機）。<br>' +
       '<b style="text-decoration:underline">撳呢度重試</b>');
     bar.onclick = retryDead;
     list.appendChild(bar);
@@ -720,7 +729,7 @@ function doCheckin(o){
     S.state.walk.push({i:o.pid,n:o.name,s:o.school,t:o.type,g:o.group,at:ts,h:item.helper,c:item.company});
   dot('sync'); renderList(); renderHeader(); flush();
   var late = hkTime(ts) >= cutoff();
-  toast((late?'⚠️ 遲到 ':'✔ ') + o.name + ' ' + hkTime(ts) + (late?'（不計招募費）':' 準時'));
+  toast(o.name + ' 於 ' + hkTime(ts) + ' 簽到' + (late ? '（遲到）' : '（準時）'));
 }
 
 /* ================= walk-in ================= */
@@ -925,16 +934,16 @@ function doSetup(){
   }).catch(function(e){
     btn.disabled=false; btn.textContent='載入名單並開始';
     if(e.message==='NOT_JSON'){
-      $('#setupErr').innerHTML='<div class="banner warn">資料庫要一次性授權。</div>' +
-        '<a class="linkbtn" href="'+esc(EXEC_URL)+'?pin='+encodeURIComponent(pin)+'" target="_blank" rel="noopener">→ 用管理員帳戶撳呢度啟用</a>' +
-        '<div class="small">啟用完，返嚟再撳「載入名單並開始」。</div>';
+      $('#setupErr').innerHTML='<div class="banner warn">資料庫需管理員首次授權。</div>' +
+        '<a class="linkbtn" href="'+esc(EXEC_URL)+'?pin='+encodeURIComponent(pin)+'" target="_blank" rel="noopener">→ 以管理員身份開啟授權頁面</a>' +
+        '<div class="small">授權完成後，返回此頁再次點擊「載入名單並開始」。</div>';
     }else if(e.message==='PIN'){
       $('#setupErr').innerHTML='<div class="banner bad">PIN 唔正確</div>';
     }else{
       $('#setupErr').innerHTML='<div class="banner bad">連唔到資料庫：'+esc(e.message)+'</div>' +
         activationLink('如果未啟用過') +
-        '<div class="small">撳完見到一段 JSON 就代表已啟用，返嚟再撳「載入名單並開始」。<br>' +
-        '如果已經啟用過，檢查呢部機上唔上到網。</div>';
+        '<div class="small">授權頁面顯示 JSON 即代表已啟用；返回此頁再次點擊「載入名單並開始」。<br>' +
+        '若已授權，請檢查本機網絡連線。</div>';
     }
   });
 }
